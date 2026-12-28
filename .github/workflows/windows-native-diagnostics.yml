@@ -1,0 +1,63 @@
+name: Windows native diagnostic verification
+on:
+  push:
+    branches: [ci/windows-native-diagnostics]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - name: Checkout exact source commit
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fd193480fe1a97a764e5708694fdd69fa9824082
+          persist-credentials: false
+      - name: Verify toolchain and commit
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne 'fd193480fe1a97a764e5708694fdd69fa9824082') { throw 'Wrong source revision' }
+          git rev-parse HEAD
+          rustc --version --verbose
+          cargo --version
+          python --version
+      - name: cargo test wire
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        shell: pwsh
+        run: cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
+      - name: cargo build native
+        id: build
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        shell: pwsh
+        run: cargo build --locked --manifest-path clients/windows/native/Cargo.toml
+      - name: cargo test native
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        shell: pwsh
+        run: cargo test --locked --manifest-path clients/windows/native/Cargo.toml
+      - name: Python loads default native DLL without touching the desktop
+        if: ${{ always() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $code = @'
+          from pathlib import Path
+          from runtime.host.windows import Bridge, WindowsHost
+          path = Path("clients/windows/native/target/debug/airflow_native.dll").resolve()
+          host = WindowsHost(Bridge(path))
+          assert host.native_version() == 1
+          assert host.diagnostics.is_input_enabled_in_dll() is False
+          status = host.diagnostics.guard_status()
+          assert status.generation is None and status.stopped and not status.armed
+          try:
+              host.transport.call("input.key", {})
+          except PermissionError:
+              print("Python input refused")
+          else:
+              raise AssertionError("Python input was not refused")
+          assert host.guards.secure_input_active()
+          print("DLL ABI 1, native input disabled, idle guard verified through Python")
+          '@
+          python -c $code
