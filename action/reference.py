@@ -15,11 +15,14 @@ def _prompt(introduction: bool) -> str:
     return Path(ROOT, "data", "prompts", name).read_text(encoding="utf-8").strip()
 
 
+def render(tokenizer: Any, text: str, introduction: bool = False) -> str:
+    """Build the independent subject prompt for either local backend."""
+    messages = [{"role": "system", "content": _prompt(introduction)}, {"role": "user", "content": text}]
+    return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+
+
 def extract(model: Any, tokenizer: Any, text: str, *, introduction: bool = False) -> str:
     """Ask for a subject without the action prompt, screen, or previous turns."""
     from mlx_lm import generate
 
-    messages = [{"role": "system", "content": _prompt(introduction)}, {"role": "user", "content": text}]
-    prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
-
-    return generate(model, tokenizer, prompt=prompt, max_tokens=MAX_SUBJECT_TOKENS, verbose=False)
+    return generate(model, tokenizer, prompt=render(tokenizer, text, introduction), max_tokens=MAX_SUBJECT_TOKENS, verbose=False)

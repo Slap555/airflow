@@ -1,15 +1,15 @@
-# Windows core: local prefilter
+# Windows core: P0 readiness
 
-This is a first Windows inference increment, not a supported Windows desktop host. The macOS
-MLX encoder, selector and client are unchanged. `runtime/host/` still refuses a Windows host;
-no desktop permissions, input, screen capture or cloud access are enabled by this increment.
+Windows desktop execution remains unsupported. This increment fixes the Rust wire contract, registers
+a diagnostic Windows host and adds the local CPU selector path. DirectML and CUDA acceleration are
+deferred to P2. Neither the application nor the desktop automation is ready for release.
 
-## Requirements
+## Environment
 
-Use native Windows 10/11 x64, Python 3.12 and `uv`. CPU inference uses the existing locked `full`
-dependency group. DirectML acceleration requires a DirectX 12 compatible graphics adapter,
-a current driver and the optional ONNX and ONNX Runtime DirectML packages. See the
-[DirectML execution provider documentation](https://onnxruntime.ai/docs/execution-providers/DirectML-ExecutionProvider.html).
+Use native Windows 10/11 x64, Python 3.12 and `uv`. The existing locked `full` dependency group
+already includes torch, transformers and torchvision. No change to `pyproject.toml` or `uv.lock`
+is needed and no package is installed outside that lock. Future Windows-specific dependencies
+require a separate proposed dependency change before being added.
 
 From the repository root in PowerShell:
 
@@ -21,54 +21,52 @@ $env:HF_HUB_OFFLINE = '1'
 $env:TRANSFORMERS_OFFLINE = '1'
 ```
 
-For DirectML only, install the optional packages into this Windows virtual environment after
-syncing. Do not install `onnxruntime` and `onnxruntime-directml` together; they share an import
-namespace. These optional packages are not yet included in the shared lock and their exact
-compatible versions must be confirmed in Windows integration testing.
+Copy the already acquired packs to `models\selector` and `models\prefilter`, or provide their
+absolute folders. Do not substitute a remote base model. Model files and the lock of model hashes
+are unchanged. `runtime.weights.load_configured` reads the affine config and delegates tensor
+restoration to the already existing `runtime.weights.load` and `runtime/tensorpack/`.
+`action/torchmodels.py` builds the corresponding Transformers architecture and uses a strict
+state dict load. A Qwen pack that declares tied embeddings may omit its redundant output head;
+other missing or mismatched parameters are errors. Both tokenizers load from local files only.
+
+Windows `action.make("auto")` chooses the torch selector when the trained pack is installed.
+Explicit `AIRFLOW_BRAIN=torch` requires that pack; an automatic start without trained weights
+remains rules-only. MLX remains the macOS automatic backend. The CPU selector uses the original
+prompt, prefilter shortlist and shared action validation, and a fresh KV cache per prompt. An
+unterminated generation at the token limit becomes a wait. The CPU path restores weights to
+float32, so it needs substantially more RAM than the on-disk packed weights.
+
+## Host safety
+
+`runtime.host._make("win32")` creates a `WindowsHost`. Its local file adapter and
+`native_version()` diagnostic are usable; its native DLL path is absolute and interpreter-relative.
+The native bridge currently implements only `system.version`. A successful handshake is not
+evidence of UI Automation, secure-field detection, stop hooks or input support. Screen and input
+capabilities raise an explicit permission error; guards report unhealthy and keep secure input
+active when the probe is unknown. Other unsupported desktop capabilities also refuse access.
+`runtime.axtree.make_reader` refuses before constructing a Mac reader on Windows. These deliberate
+refusals are temporary readiness gates, not a mock implementation or permission grants.
+
+## Offline verification
 
 ```powershell
-uv pip install --python $Python onnx onnxruntime-directml
+& $Python -m pytest -q tests/inference/test_torch_selector.py tests/inference/test_packed_prefilter.py tests/inference/test_windows_weights.py tests/host/test_windows_host.py tests/host/test_windows_bridge.py tests/protocol/test_host_contract.py
+& $Python tools/scripts/windows_prefilter.py .\models\prefilter
+& $Python tools/scripts/windows_selector.py .\models\selector .\models\prefilter
+cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
 ```
 
-No dependency or lockfile changes are needed on macOS. Do not run another exact `uv sync` on the
-DirectML environment without reinstalling these optional packages afterwards.
+The two inference smokes require the actual local weight packs and installed locked full group.
+The selector smoke uses a synthetic snapshot and never drives an application. In the Rust
+wire crate, shared fixtures are round-tripped, the declared record set is compared to the
+schema, and malformed spending and failure fields are rejected.
 
-## Device selection and weights
+## Outstanding readiness gates
 
-Copy the already acquired Airflow prefilter pack to `models\prefilter` (or supply its absolute
-folder). Do not substitute a remote base model. A missing or malformed local pack is an error.
-The torch encoder uses the existing `runtime.weights` affine unpacker, a strict BERT state dict
-load and local-only tokenizer loading. The ONNX path exports the same local encoder in memory;
-no model is downloaded or written, and no separate weights need to be maintained.
-
-Windows `Prefilter` accepts `AIRFLOW_PREFILTER_DEVICE=auto|directml|cpu|cuda` (default `auto`).
-`auto` tries DirectML and then CPU. `cuda` is an explicit NVIDIA alternative using torch.
-DirectML sets sequential execution and disables the memory pattern as required by ONNX Runtime.
-Unsupported operators may execute on CPU. If the provider fails to initialize or inference fails,
-the encoder logs the failure and switches to the local torch CPU encoder. Calls are serialized
-because a DirectML session does not support simultaneous `Run` calls. Explicit CPU selection
-does not import ONNX Runtime. The macOS selection path is unchanged.
-
-## Verify without controlling the desktop
-
-```powershell
-& $Python -m pytest -q tests/inference/test_windows_prefilter.py tests/inference/test_windows_weights.py tests/inference/test_torch_encoder.py tests/vision/test_windows_device.py
-& $Python tools/scripts/windows_prefilter.py .\models\prefilter --device cpu
-& $Python tools/scripts/windows_prefilter.py .\models\prefilter --device directml
-```
-
-The second smoke command requires local weights. The third requires DirectML and fails if it
-falls back to CPU; it also compares the resulting normalized embeddings with CPU inference.
-The default DirectML adapter is the primary adapter. Check which GPU is active on a multi-GPU
-machine. A session listing DirectML does not imply all operators ran on the GPU. Measure real
-latency and memory, especially on integrated AMD GPUs, before advertising acceleration.
-In-memory export increases startup costs and is repeated after the prefilter is released.
-
-## Remaining Windows integration
-
-- Verify the actual released prefilter pack and ONNX export on Windows 10 and 11, including AMD
-  DirectML hardware, and pin a tested optional dependency set.
-- Port and verify the trained Qwen selector and speech recognition (including the packed STT
-  weights). The prefilter is only a component, not a replacement for those models.
-- Keep the host unsupported until the remaining native capabilities and stop, takeover and
-  secure-input checks pass on Windows, as specified in [PORTING.md](PORTING.md).
+- Run Rust tests with the crate's required toolchain and confirm CPU inference against the actual
+  packs on Windows 10/11; no model download or hardware execution occurs in the fake tests.
+- Implement and verify native UIA, DPI conversion, targeted input and stop/takeover hooks using
+  the already declared Rust Windows API dependencies. Do not remove the desktop refusal before
+  every guard and native capability passes the [porting gate](PORTING.md).
+- Port speech recognition and other remaining host capabilities. Keep DirectML deferred until
+  the CPU path and the native safety gates are verified.

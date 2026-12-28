@@ -15,9 +15,9 @@ if TYPE_CHECKING:
     from .takeover import TakeoverWatcher
 
 _URL_IN_TEXT = re.compile(r"https?://[^\s)\]}>\"']+")
-_LOCAL_BRAINS = ("", "auto", "mlx")
+_LOCAL_BRAINS = ("", "auto", "mlx", "torch")
 _HIDDEN_TRANSCRIPT = "(transcript hidden)"
-_DRY_RUN_BRAIN_ERROR = "dry run cannot use a remote brain; use the automatic local selector, mlx, or local on this Mac"
+_DRY_RUN_BRAIN_ERROR = "dry run cannot use a remote brain; use the automatic local selector, mlx, torch, or local"
 
 
 @dataclass(frozen=True)

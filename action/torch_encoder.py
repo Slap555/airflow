@@ -44,7 +44,7 @@ class TorchEncoder:
         options = {"local_files_only": True, "trust_remote_code": False} if local_only else {}
         self.tokenizer = AutoTokenizer.from_pretrained(folder, **options)
         if packed:
-            from .packed import load_encoder
+            from .torchmodels import load_encoder
             self.net = load_encoder(Path(folder))
         else:
             model_options = {"attn_implementation": "eager", **options} if local_only else options

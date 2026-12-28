@@ -3,6 +3,7 @@
     make("auto")         the default: the local selector, or the rules alone when it is not installed
     make("openrouter")   the cloud planner alone (DeepSeek through OpenRouter), explicit opt-in
     make("local")        a llama.cpp server on this Mac, explicit
+    make("torch")        the trained local selector on CPU, without remote model loading
     make("mlx")          the local selector on MLX (action/mlx_selector.py): the trained
                          model in models/selector; missing local weights fail closed
 
@@ -14,6 +15,7 @@ cloud account the person chose.
 """
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 from runtime import environment
@@ -36,7 +38,7 @@ def _chosen_name(name: str | None) -> str:
 
 
 def _requires_local(explicit: str) -> bool:
-    return explicit == "mlx"
+    return explicit in ("mlx", "torch")
 
 
 def _is_automatic(explicit: str) -> bool:
@@ -74,6 +76,12 @@ def make(name: str | None = None, is_trained: Callable[[], bool] | None = None) 
     if _is_automatic(explicit) and not (trained if is_trained is None else is_trained)():
         from .ruled import RulesOnly
         return RulesOnly()
+    if explicit == "torch" or (_is_automatic(explicit) and sys.platform == "win32"):
+        from .torch_selector import TorchSelector
+        return TorchSelector()
+    if explicit == "mlx" and sys.platform == "win32":
+        from runtime.planner import BrainError
+        raise BrainError("MLX is unavailable on Windows; use the local torch selector")
     if _is_automatic(explicit) or _requires_local(explicit):
         from .mlx_selector import MLXSelector
         return MLXSelector()          # models/selector when it exists (the trained one)

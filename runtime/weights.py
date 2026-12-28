@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .tensorpack.limits import DEFAULT_GROUP_SIZE
@@ -30,3 +33,20 @@ def load(folder: str, bits: int, group_size: int = DEFAULT_GROUP_SIZE) -> dict[s
     from .tensorpack import read
 
     return read.load_folder(folder, bits, group_size)
+
+
+def load_configured(folder: Path, model_type: str, *,
+                    restore: Callable[[str, int, int], dict[str, torch.Tensor]] = load
+                    ) -> tuple[dict, dict[str, torch.Tensor]]:
+    """Read a local affine pack, using the shared tensor restoration implementation."""
+    configuration = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+    if not isinstance(configuration, dict) or configuration.get("model_type") != model_type:
+        raise ValueError(f"the local pack must be an affine {model_type} model")
+    packing = configuration.pop("quantization", None)
+    if not isinstance(packing, dict) or packing.get("mode", "affine") != "affine":
+        raise ValueError(f"the local pack must be an affine {model_type} model")
+    bits, group_size = packing.get("bits"), packing.get("group_size")
+    if type(bits) is not int or type(group_size) is not int:
+        raise ValueError("the local pack must declare integer bits and group_size")
+
+    return configuration, restore(str(folder), bits, group_size)

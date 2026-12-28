@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from action.packed import load_encoder
+from action.torchmodels import load_encoder
 
 
 class FakeModel:
@@ -46,5 +46,5 @@ def test_packed_encoder_restores_affine_weights_and_loads_strictly(tmp_path: Pat
 def test_unsupported_packed_prefilter_fails_before_restoring_weights(tmp_path: Path, model_type: str, mode: str) -> None:
     config = {"model_type": model_type, "quantization": {"bits": 8, "group_size": 64, "mode": mode}}
     (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
-    with pytest.raises(ValueError, match="affine BERT"):
+    with pytest.raises(ValueError, match="affine bert"):
         load_encoder(tmp_path)
