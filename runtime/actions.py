@@ -6,8 +6,8 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 
 from .actionarguments import refusal
-from .actionnumber import ParseError, line_excerpt, parse_number, parse_points, parse_seconds, split_times
-from .actionpatterns import CLOSER, DRAG, FILES, LINE, MAX_NUMBER_DIGITS as MAX_NUMBER_DIGITS, NAMED, PAIRS, POINT, PROGRAM, QUOTED, SECONDS
+from .actionnumber import ParseError, line_excerpt, parse_number, parse_points, parse_seconds, seconds_named, split_times
+from .actionpatterns import CLOSER, DRAG, FILES, LINE, MAX_NUMBER_DIGITS as MAX_NUMBER_DIGITS, NAMED, PAIRS, POINT, PROGRAM, QUOTED
 from .actiontext import as_shown, compact_combo, escape, escape_line_breaks, quoted_line, unescape
 from .actionwords import (DIRECTIONS as DIRECTIONS, NEW_TAB_WORD as NEW_TAB_WORD, SELECT_WORDS as SELECT_WORDS,
                           TAB_WORDS as TAB_WORDS, TREE_CHANGING as TREE_CHANGING, VERBS as VERBS,
@@ -51,7 +51,7 @@ class Action:
     @property
     def seconds(self) -> float | None:
         """How long a timed wait holds the next line of its reply; None for every other line."""
-        return float(self.text) if self.verb == "wait" and self.text and SECONDS.fullmatch(self.text) else None
+        return seconds_named(self.text) if self.verb == "wait" and self.text else None
 
     @property
     def is_trap(self) -> bool:
@@ -214,6 +214,8 @@ def parse_line(line: str) -> Action | None:
         raise ParseError(f"unexpected text in {shown}")
     if wrong := refusal(verb, target, text, shape):
         raise ParseError(f"{wrong} {shown}")
+    if verb == "wait" and text is not None and seconds_named(text) is not None:
+        text = parse_seconds(text, shown)
     return Action(verb, target=target, text=text, shape=shape, raw=raw)
 
 
