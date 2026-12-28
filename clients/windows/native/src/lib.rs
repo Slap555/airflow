@@ -1,4 +1,8 @@
 mod bridge;
+#[cfg(any(windows, test))]
+mod policy;
+#[cfg(windows)]
+mod windows;
 
 pub use bridge::{Reply, airflow_call, airflow_reply_free};
 
@@ -39,6 +43,8 @@ pub fn dispatch(operation: &str, payload: &[u8]) -> Result<Vec<u8>, &'static str
 
     match module {
         "system" => system(suffix, payload),
+        #[cfg(windows)]
+        "screen" | "input" | "guard" => windows::dispatch(module, suffix, payload),
         _ => Err(UNKNOWN_OPERATION),
     }
 }
@@ -96,6 +102,14 @@ mod tests {
     #[test]
     fn version_operation_accepts_a_payload_padded_with_whitespace() {
         assert_eq!(dispatch("system.version", b"  {}\n"), Ok(b"1".to_vec()));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn native_desktop_operations_are_not_available_off_windows() {
+        for operation in ["screen.focused", "input.text", "input.key", "guard.start", "guard.status", "guard.stop"] {
+            assert_eq!(dispatch(operation, b"{}"), Err(UNKNOWN_OPERATION));
+        }
     }
 
     #[test]
