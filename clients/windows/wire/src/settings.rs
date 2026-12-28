@@ -21,13 +21,13 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub browser_commands: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<AgentMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speak_replies: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<Conversation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation_failed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look_always: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -44,10 +44,6 @@ pub struct Settings {
     pub most_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shipped_skills: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub private_apps: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub private_sites: Option<Vec<String>>,
 }
 
 impl Settings {
@@ -68,11 +64,6 @@ impl Settings {
             background: reader::optional_bool(map, "background", "settings.background")?,
             show_targets: reader::optional_bool(map, "show_targets", "settings.show_targets")?,
             look: reader::optional_bool(map, "look", "settings.look")?,
-            browser_commands: reader::optional_bool(
-                map,
-                "browser_commands",
-                "settings.browser_commands",
-            )?,
             mode: reader::optional_enum(map, "mode", "settings.mode", AgentMode::from_wire)?,
             speak_replies: reader::optional_bool(map, "speak_replies", "settings.speak_replies")?,
             conversation: reader::optional_enum(
@@ -80,6 +71,11 @@ impl Settings {
                 "conversation",
                 "settings.conversation",
                 Conversation::from_wire,
+            )?,
+            conversation_failed: reader::optional_bool(
+                map,
+                "conversation_failed",
+                "settings.conversation_failed",
             )?,
             look_always: reader::optional_bool(map, "look_always", "settings.look_always")?,
             judge: reader::optional_bool(map, "judge", "settings.judge")?,
@@ -92,12 +88,6 @@ impl Settings {
                 map,
                 "shipped_skills",
                 "settings.shipped_skills",
-            )?,
-            private_apps: reader::optional_strings(map, "private_apps", "settings.private_apps")?,
-            private_sites: reader::optional_strings(
-                map,
-                "private_sites",
-                "settings.private_sites",
             )?,
         })
     }

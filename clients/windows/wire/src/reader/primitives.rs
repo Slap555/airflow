@@ -57,7 +57,7 @@ pub(crate) fn positive(value: &Value, path: &'static str) -> Result<i64, WireErr
     Ok(number)
 }
 
-fn number(value: &Value, path: &'static str) -> Result<f64, WireError> {
+pub(crate) fn number(value: &Value, path: &'static str) -> Result<f64, WireError> {
     let parsed = value.as_f64().ok_or(WireError::InvalidField(path))?;
 
     if !parsed.is_finite() {

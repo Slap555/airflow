@@ -137,10 +137,12 @@ fn the_schema_and_the_record_sets_agree() {
             .map(|example| example["type"].as_str().unwrap_or_default().to_string()),
     );
 
-    for kind in &record_types {
-        assert!(
-            definitions.contains_key(kind),
-            "{kind} is declared in the schema"
-        );
-    }
+    let fixture_types: std::collections::BTreeSet<_> = record_types.into_iter().collect();
+    let schema_types: std::collections::BTreeSet<_> = definitions
+        .iter()
+        .filter(|(_, value)| value["properties"]["type"]["const"].is_string())
+        .map(|(kind, _)| kind.clone())
+        .collect();
+
+    assert_eq!(fixture_types, schema_types, "all declared record types need fixtures");
 }

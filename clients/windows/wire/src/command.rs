@@ -4,7 +4,6 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::changes::Changes;
-use crate::enums::PrivacyKind;
 use crate::error::WireError;
 use crate::learned::SharedFile;
 use crate::reader;
@@ -44,8 +43,6 @@ pub enum Command {
     ModelsList(ModelsList),
     ConfirmReply(ConfirmReply),
     PermissionsCheck,
-    PrivacyAdd(PrivacyEntry),
-    PrivacyRemove(PrivacyEntry),
     HistoryClear,
     LearnedList,
     LearnedExport(SharedFile),
@@ -65,13 +62,6 @@ pub struct ModelsList {
 pub struct ConfirmReply {
     pub id: String,
     pub accept: bool,
-}
-
-/// One app or site the person never sends to the cloud.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PrivacyEntry {
-    pub kind: PrivacyKind,
-    pub value: String,
 }
 
 impl fmt::Debug for KeySet {
@@ -98,8 +88,6 @@ impl Command {
             Self::ModelsList(_) => "models_list",
             Self::ConfirmReply(_) => "confirm_reply",
             Self::PermissionsCheck => "permissions_check",
-            Self::PrivacyAdd(_) => "privacy_add",
-            Self::PrivacyRemove(_) => "privacy_remove",
             Self::HistoryClear => "history_clear",
             Self::LearnedList => "learned_list",
             Self::LearnedExport(_) => "learned_export",
@@ -135,8 +123,6 @@ impl Command {
             "models_list" => Ok(Self::ModelsList(parse_models_list(map)?)),
             "confirm_reply" => Ok(Self::ConfirmReply(parse_confirm_reply(map)?)),
             "permissions_check" => Ok(Self::PermissionsCheck),
-            "privacy_add" => Ok(Self::PrivacyAdd(parse_privacy(map)?)),
-            "privacy_remove" => Ok(Self::PrivacyRemove(parse_privacy(map)?)),
             "history_clear" => Ok(Self::HistoryClear),
             "learned_list" => Ok(Self::LearnedList),
             "learned_export" => Ok(Self::LearnedExport(SharedFile::parse(map)?)),
@@ -179,12 +165,5 @@ fn parse_confirm_reply(map: &Map<String, Value>) -> Result<ConfirmReply, WireErr
     Ok(ConfirmReply {
         id: reader::required_string(map, "id", "confirm_reply.id")?,
         accept: reader::required_bool(map, "accept", "confirm_reply.accept")?,
-    })
-}
-
-fn parse_privacy(map: &Map<String, Value>) -> Result<PrivacyEntry, WireError> {
-    Ok(PrivacyEntry {
-        kind: reader::required_enum(map, "kind", "privacy.kind", PrivacyKind::from_wire)?,
-        value: reader::required_string(map, "value", "privacy.value")?,
     })
 }

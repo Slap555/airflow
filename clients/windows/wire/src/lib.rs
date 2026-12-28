@@ -24,15 +24,15 @@ mod vendors;
 
 pub use accounts::{Accounts, Vendor};
 pub use changes::Changes;
-pub use command::{Command, ConfirmReply, Hello, KeySet, ModelsList, PrivacyEntry, Say};
+pub use command::{Command, ConfirmReply, Hello, KeySet, ModelsList, Say};
 pub use enums::{
     Activation, AgentMode, CloseReason, CloudPolicy, Conversation, CoreState, MarkShape,
-    PermissionState, PrivacyKind, Risk,
+    PermissionState, Risk,
 };
 pub use error::WireError;
 pub use event::{
     Action, Activity, Answer, Background, Closed, Confirmation, Download, Event, Failure, Looked,
-    Models, Permissions, Ready, Transcript,
+    Models, Permissions, Ready, Spent, Transcript,
 };
 pub use learned::{Learned, LearnedApp, SharedFile};
 pub use limits::{MAX_RECORD_BYTES, PROTOCOL_VERSION};

@@ -74,7 +74,6 @@ impl Command {
             Self::ModelsList(models) => flatten(&mut fields, models)?,
             Self::ConfirmReply(reply) => flatten(&mut fields, reply)?,
             Self::LearnedExport(file) | Self::LearnedImport(file) => flatten(&mut fields, file)?,
-            Self::PrivacyAdd(entry) | Self::PrivacyRemove(entry) => flatten(&mut fields, entry)?,
             Self::Start
             | Self::Stop
             | Self::Cancel

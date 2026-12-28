@@ -23,10 +23,10 @@ fn a_state_without_flags_writes_only_its_value() {
 }
 
 #[test]
-fn a_state_keeps_privacy_background_and_the_two_flags() {
+fn a_state_keeps_background_spending_and_flags() {
     check(
-        r#"{"v":1,"type":"state","value":"acting","private":true,"background":{"app":"Google Chrome"},"checking":true}"#,
-        r#"{"v":1,"type":"state","value":"acting","private":true,"background":{"app":"Google Chrome"},"checking":true}"#,
+        r#"{"v":1,"type":"state","value":"acting","spent":{"model":"test","cost_usd":0.1},"failed":false,"background":{"app":"Google Chrome"},"checking":true,"guiding":false}"#,
+        r#"{"v":1,"type":"state","value":"acting","spent":{"model":"test","cost_usd":0.1},"failed":false,"background":{"app":"Google Chrome"},"checking":true,"guiding":false}"#,
     );
 }
 
@@ -135,4 +135,32 @@ fn a_negative_number_of_skills_is_refused() {
         decode_event(shipped),
         Err(WireError::InvalidField("learned.shipped"))
     );
+}
+
+#[test]
+fn a_conversation_failure_and_error_reason_are_preserved() {
+    let settings = r#"{"v":1,"type":"settings","settings":{"language":"es","activation":"hold","hold_key":"fn","cloud":"off","account":"none","conversation_failed":true}}"#;
+    let error = r#"{"v":1,"type":"error","message":"unavailable","fatal":false,"reason":"needs_model"}"#;
+    check(settings, settings);
+    check(error, error);
+}
+
+#[test]
+fn obsolete_state_fields_are_ignored() {
+    check(
+        r#"{"v":1,"type":"state","value":"idle","private":true}"#,
+        r#"{"v":1,"type":"state","value":"idle"}"#,
+    );
+}
+
+#[test]
+fn incorrect_spending_and_failure_fields_are_refused() {
+    for record in [
+        br#"{"v":1,"type":"state","value":"idle","spent":{"model":"test","cost_usd":"free"}}"#.as_slice(),
+        br#"{"v":1,"type":"state","value":"idle","spent":{"cost_unknown":true}}"#.as_slice(),
+        br#"{"v":1,"type":"state","value":"idle","failed":1}"#.as_slice(),
+        br#"{"v":1,"type":"error","message":"oops","fatal":false,"reason":5}"#.as_slice(),
+    ] {
+        assert!(decode_event(record).is_err());
+    }
 }

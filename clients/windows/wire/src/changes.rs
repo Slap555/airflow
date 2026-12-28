@@ -25,8 +25,6 @@ pub struct Changes {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub browser_commands: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<AgentMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speak_replies: Option<bool>,
@@ -68,11 +66,6 @@ impl Changes {
             background: reader::optional_bool(map, "background", "changes.background")?,
             show_targets: reader::optional_bool(map, "show_targets", "changes.show_targets")?,
             look: reader::optional_bool(map, "look", "changes.look")?,
-            browser_commands: reader::optional_bool(
-                map,
-                "browser_commands",
-                "changes.browser_commands",
-            )?,
             mode: reader::optional_enum(map, "mode", "changes.mode", AgentMode::from_wire)?,
             speak_replies: reader::optional_bool(map, "speak_replies", "changes.speak_replies")?,
             conversation: reader::optional_enum(

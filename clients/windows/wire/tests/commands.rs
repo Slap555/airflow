@@ -130,14 +130,14 @@ fn a_judge_model_with_a_control_character_is_refused() {
 }
 
 #[test]
-fn a_privacy_entry_needs_an_app_or_a_site() {
-    assert_eq!(
-        encode_command(br#"{"v":1,"type":"privacy_add","kind":"folder","value":"x"}"#),
-        Err(WireError::InvalidField("privacy.kind"))
-    );
+fn obsolete_privacy_commands_are_not_part_of_v1() {
+    for kind in ["privacy_add", "privacy_remove"] {
+        let record = format!(r#"{{"v":1,"type":"{kind}","kind":"app","value":"example"}}"#);
+        assert_eq!(encode_command(record.as_bytes()), Err(WireError::UnknownType));
+    }
     check(
-        r#"{"v":1,"type":"privacy_add","kind":"app","value":"com.tinyspeck.slackmacgap"}"#,
-        r#"{"v":1,"type":"privacy_add","kind":"app","value":"com.tinyspeck.slackmacgap"}"#,
+        r#"{"v":1,"type":"settings_set","changes":{"look":true,"browser_commands":true}}"#,
+        r#"{"v":1,"type":"settings_set","changes":{"look":true}}"#,
     );
 }
 

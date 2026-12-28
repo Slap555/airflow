@@ -81,11 +81,6 @@ wire_enum!(Conversation {
     Openai = "openai",
 });
 
-wire_enum!(PrivacyKind {
-    App = "app",
-    Site = "site",
-});
-
 wire_enum!(MarkShape {
     Circle = "circle",
     Box = "box",
