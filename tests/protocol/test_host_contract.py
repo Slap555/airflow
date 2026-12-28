@@ -86,7 +86,7 @@ def test_host_dependency_injection_and_factory_use_the_typed_host() -> None:
     assert get_type_hints(host)["_HOST"] == schema.Host | None
 
 
-@pytest.mark.parametrize("platform", ["win32", "linux"])
+@pytest.mark.parametrize("platform", ["linux"])
 def test_factory_refuses_a_platform_without_a_host(platform: str) -> None:
     from runtime import host
 

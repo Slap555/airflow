@@ -5,8 +5,8 @@
     host.input.click(120, 340)
 
 `current()` returns the host for `sys.platform` and keeps it; `set_host` replaces it (tests).
-Only macOS is implemented (`runtime/host/mac.py`); any other platform raises with a pointer to
-`documentation/PORTING.md`, where the Windows (UI Automation) and Linux (AT-SPI) hosts are described.
+macOS has a complete host; Windows has a diagnostic host with desktop execution disabled.
+See `documentation/PORTING.md` for the native readiness gate.
 
 The protocols live in `runtime/host/base.py` and are re-exported here for convenience.
 """
@@ -43,6 +43,29 @@ def _make(platform: str) -> Host:
     if platform == "darwin":
         from .mac import MacHost
         return MacHost()
+    if platform == "win32":
+        from .windows import WindowsHost
+        return WindowsHost()
     raise NotImplementedError(
         f"Airflow has no host for {platform!r} yet: only macOS (darwin) is implemented. "
         "Write one for Windows (UI Automation) or Linux (AT-SPI); see documentation/PORTING.md.")
+
+
+def require_desktop() -> None:
+    """Refuse the unfinished Windows native desktop before entering macOS-only code."""
+    if sys.platform == "win32":
+        from .windows.host import refuse_desktop
+        refuse_desktop()
+
+
+def permission_source() -> Permissions:
+    """Use Windows diagnostics instead of asking macOS permission APIs there."""
+    if sys.platform == "win32":
+        return current().permissions
+    from .. import permissions
+    return permissions
+
+
+def unverified_secure_input() -> bool:
+    """An unavailable Windows secure-input probe never authorizes text."""
+    return sys.platform == "win32"

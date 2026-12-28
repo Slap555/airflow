@@ -174,7 +174,7 @@ def test_current_returns_the_mac_host_on_darwin(monkeypatch):
 
 def test_current_refuses_a_platform_without_a_host(monkeypatch):
     from runtime import host
-    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "platform", "linux")
     host.set_host(None)
     try:
         with pytest.raises(NotImplementedError) as raised:
@@ -182,7 +182,7 @@ def test_current_refuses_a_platform_without_a_host(monkeypatch):
     finally:
         host.set_host(None)
     message = str(raised.value)
-    assert "win32" in message
+    assert "linux" in message
     assert "PORTING.md" in message
 
 

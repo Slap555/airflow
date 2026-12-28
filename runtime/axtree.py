@@ -601,10 +601,10 @@ class _MainWindowBackend:
 
 
 def make_reader() -> MacReader:
-    """The vendored reader, with one thing made sturdier: which app is in front. The workspace's
-    answer is only kept up to date by the main thread's run loop, so asked from another thread
-    while the main one waits, it stays at whatever was in front before (found live: TextEdit
-    "did not come to the front" for eight seconds while it was in front)."""
+    """The vendored macOS reader with a thread-safe front-app lookup."""
+    from .host import require_desktop
+    require_desktop()
+
     class Reader(MacReader):
         def front(self):
             answered = command_target.pinned_front(self)

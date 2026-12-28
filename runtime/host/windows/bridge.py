@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import json
-import os
+from pathlib import Path
 import sys
 import threading
 from typing import Protocol
@@ -96,12 +96,12 @@ class _CtypesLibrary:
 
 def library_path() -> str:
     """The native library path beside the interpreter, never the working directory."""
-    executable = sys.executable
+    executable = Path(sys.executable or "")
 
-    if not executable or not os.path.isabs(executable):
+    if not executable.is_absolute():
         raise OSError("the native Airflow library needs an absolute interpreter path")
 
-    return os.path.join(os.path.dirname(executable), NATIVE_LIBRARY_NAME)
+    return str(executable.parent / NATIVE_LIBRARY_NAME)
 
 
 def load_library(path: str) -> Library:
@@ -116,14 +116,15 @@ def load_library(path: str) -> Library:
     if sys.platform != "win32":
         raise OSError("the native Airflow library is available on Windows only")
 
-    if not os.path.isabs(path):
+    library = Path(path)
+    if not library.is_absolute():
         raise OSError("the native Airflow library path must be absolute")
 
-    if not os.path.isfile(path):
+    if not library.is_file():
         raise OSError(f"the native Airflow library is missing at {path}")
 
     # An absolute path makes Windows search the library's own folder, never the working directory.
-    return _CtypesLibrary(path)
+    return _CtypesLibrary(str(library))
 
 
 def is_within_message_limit(operation_length: int, payload_length: int) -> bool:

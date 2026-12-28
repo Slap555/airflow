@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable, Iterable, Sequence
 from typing import IO
 
-from . import conversationstatus, learned, statusflags, version, vendors, wire
+from . import conversationstatus, host, learned, statusflags, version, vendors, wire
 from .command_queue import Command, CommandQueue, signal_stop
 from .historyclear import handle_history_clear
 from .overlaybridge import OverlayBridge
@@ -262,9 +262,7 @@ class Server:
         self._say_jobs.put(record.text, record.lang or detector(record.text))
 
     def _permissions_check(self) -> None:
-        source = self._permissions
-        if source is None:
-            from . import permissions as source
+        source = self._permissions if self._permissions is not None else host.permission_source()
         state = source.status()
         self._send(wire.Permissions(
             accessibility=_permission_word(state.get("accessibility")),
@@ -354,7 +352,7 @@ class Server:
         if checker is None:
             checker = getattr(self._service, "_secure", None)
         if not callable(checker):
-            return False
+            return host.unverified_secure_input()
         try:
             return bool(checker())
         except Exception:  # noqa: BLE001  fail closed: unmasked speech never reaches a listener

@@ -1,6 +1,7 @@
 # Porting Airflow to Windows and Linux
 
-Airflow drives a Mac. Windows and Linux are not implemented and are not supported yet: the
+Airflow drives a Mac. The Windows diagnostic host does not support desktop execution, and Linux
+is not supported yet. The
 engine (the rules, the pack parser, the listening loop, the command life cycle, the session
 loop, the selector, the planner) has no business knowing the operating system, and
 `runtime/host/` is the boundary where the operating system is named. This document describes
@@ -332,8 +333,10 @@ Other data files stay neutral, including `data/sites.yaml` (URLs), `data/scroll.
 ## Concrete steps for Windows readiness
 
 These are steps toward a Windows host, not a claim that Windows works. Until all of them land and
-the checks pass, `_make("win32")` must continue to raise `NotImplementedError` and the docs must
-say Windows is unsupported.
+the checks pass, the diagnostic `WindowsHost` must refuse UIA and input, and
+`runtime/axtree.py:make_reader` must refuse the Windows desktop before making a Mac reader.
+The host factory can construct the diagnostic host, but Windows desktop execution is unsupported.
+See [WINDOWS_CORE.md](WINDOWS_CORE.md).
 
 High-priority blockers in the current code:
 
@@ -400,7 +403,7 @@ High-priority blockers in the current code:
 8. **Enable the host only after the readiness gate.** Require passing contract and fake tests for
    every protocol, fail-closed safety and guard tests, coordinate and DPI tests, fresh-interpreter
    import checks, portable quality cases and a maintainer smoke test on a real Windows machine.
-   Only then update `_make`, packaging and user documentation. Linux follows the same gate with
+   Only then remove the desktop refusal, update packaging and user documentation. Linux follows the same gate with
    AT-SPI2, X11/Wayland input and portal capture caveats.
 
 ## Order to port capabilities
