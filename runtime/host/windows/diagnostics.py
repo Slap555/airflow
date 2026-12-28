@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .bridge import Transport
+from .tree import ForegroundTree, parse_tree
 from .schema import (
     MAXIMUM_UINT64, FocusedElement, ForegroundSecurity, GuardStatus,
     parse_boolean, parse_focused, parse_guard, parse_integer, parse_security,
@@ -27,6 +28,10 @@ class WindowsDiagnostics:
     def read_focused(self) -> FocusedElement:
         """Read verified focus metadata only, raising OSError on refusal."""
         return parse_focused(self._transport.call("screen.focused", {}))
+
+    def read_tree(self) -> ForegroundTree:
+        """Read the bounded, redacted foreground accessibility tree."""
+        return parse_tree(self._transport.call("screen.tree", {}))
 
     def read_security(self) -> ForegroundSecurity:
         """Read the foreground and caller token metadata without accessing UIA."""
