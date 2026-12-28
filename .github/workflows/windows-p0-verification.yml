@@ -1,0 +1,27 @@
+name: Verify Windows P0 UIA
+on:
+  push:
+    branches: [ci/windows-p0-tree]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9c697f7ee4e833d7fbf35f5b44400153f8100abe
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          rustc --version
+          cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --manifest-path clients/windows/native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path clients/windows/native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; from runtime.host.windows import Bridge, WindowsHost; d=WindowsHost(Bridge(Path('clients/windows/native/target/debug/airflow_native.dll').resolve())).diagnostics; assert d.native_version()==1; assert not d.is_input_enabled_in_dll(); assert d.guard_status().generation is None"
