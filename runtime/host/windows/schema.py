@@ -71,15 +71,15 @@ def parse_integer(answer: object, minimum: int, maximum: int) -> int:
     return answer
 
 
-def _record(answer: object, fields: tuple[str, ...]) -> dict[str, object]:
+def parse_record(answer: object, fields: tuple[str, ...]) -> dict[str, object]:
     if not isinstance(answer, dict) or set(answer) != set(fields):
         raise OSError(INVALID_REPLY)
 
     return answer
 
 
-def _parse_target(answer: object) -> FocusTarget:
-    record = _record(answer, ("hwnd", "focus_hwnd", "pid", "runtime_id"))
+def parse_target(answer: object) -> FocusTarget:
+    record = parse_record(answer, ("hwnd", "focus_hwnd", "pid", "runtime_id"))
     runtime_id = record["runtime_id"]
 
     if not isinstance(runtime_id, list) or not 1 <= len(runtime_id) <= MAXIMUM_RUNTIME_ID:
@@ -95,16 +95,16 @@ def _parse_target(answer: object) -> FocusTarget:
 
 def parse_focused(answer: object) -> FocusedElement:
     """Decode metadata for the verified focused UIA element."""
-    record = _record(answer, ("target", "control_type"))
+    record = parse_record(answer, ("target", "control_type"))
 
     return FocusedElement(
-        target=_parse_target(record["target"]),
+        target=parse_target(record["target"]),
         control_type=parse_integer(record["control_type"], 1, MAXIMUM_INT32),
     )
 
 
 def _parse_process(answer: object) -> ProcessSecurity:
-    record = _record(answer, ("pid", "elevated", "ui_access", "integrity_rid"))
+    record = parse_record(answer, ("pid", "elevated", "ui_access", "integrity_rid"))
 
     return ProcessSecurity(
         pid=parse_integer(record["pid"], 1, MAXIMUM_UINT32),
@@ -116,7 +116,7 @@ def _parse_process(answer: object) -> ProcessSecurity:
 
 def parse_security(answer: object) -> ForegroundSecurity:
     """Decode token metadata and refuse inconsistent policy reports."""
-    record = _record(answer, ("hwnd", "caller", "target", "passes_token_check"))
+    record = parse_record(answer, ("hwnd", "caller", "target", "passes_token_check"))
     caller = _parse_process(record["caller"])
     target = _parse_process(record["target"])
     passes_token_check = parse_boolean(record["passes_token_check"])
@@ -133,7 +133,7 @@ def parse_security(answer: object) -> ForegroundSecurity:
 
 def parse_guard(answer: object) -> GuardStatus:
     """Decode a consistent, generation-specific stop observer snapshot."""
-    record = _record(answer, ("generation", "installed", "heartbeat_recent", "stopped", "escape_detected", "armed"))
+    record = parse_record(answer, ("generation", "installed", "heartbeat_recent", "stopped", "escape_detected", "armed"))
     generation = record["generation"]
     status = GuardStatus(
         generation=None if generation is None else parse_integer(generation, 1, MAXIMUM_UINT64),

@@ -24,7 +24,7 @@ class WindowsHost:
         self.transport = transport if transport is not None else Bridge()
         self.diagnostics = WindowsDiagnostics(self.transport)
         self.files = LocalFiles()
-        self.guards = WindowsGuards()
+        self.guards = WindowsGuards(self.diagnostics)
         self.permissions = WindowsPermissions()
 
     def native_version(self) -> int | None:

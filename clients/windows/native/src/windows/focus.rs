@@ -34,14 +34,14 @@ pub(super) struct Focused {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Foreground {
-    hwnd: HWND,
+    pub(super) hwnd: HWND,
     focus: HWND,
-    pid: u32,
+    pub(super) pid: u32,
 }
 
-struct Apartment;
+pub(super) struct Apartment;
 impl Apartment {
-    fn enter() -> Result<Self, &'static str> {
+    pub(super) fn enter() -> Result<Self, &'static str> {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() }.map_err(|_| UNVERIFIED)?;
         Ok(Self)
     }
@@ -95,11 +95,14 @@ fn verify_native_password(hwnd: HWND) -> Result<(), &'static str> {
     Ok(())
 }
 
+pub(super) fn automation() -> Result<IUIAutomation, &'static str> {
+    unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.map_err(|_| UNVERIFIED)
+}
+
 pub(super) fn read() -> Result<Focused, &'static str> {
     let before = foreground()?;
     let _apartment = Apartment::enter()?;
-    let automation: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
-        .map_err(|_| UNVERIFIED)?;
+    let automation = automation()?;
     let element = unsafe { automation.GetFocusedElement() }.map_err(|_| UNVERIFIED)?;
 
     verify_element(&automation, &element, before)?;
@@ -163,7 +166,7 @@ fn verify_element(automation: &IUIAutomation, element: &IUIAutomationElement,
     Err(UNVERIFIED)
 }
 
-fn bool_property(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Result<bool, &'static str> {
+pub(super) fn bool_property(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Result<bool, &'static str> {
     // Ignoring defaults is required: unsupported IsPassword must not become false.
     let value = unsafe { element.GetCurrentPropertyValueEx(property, true) }.map_err(|_| UNVERIFIED)?;
     if value.vt() != VT_BOOL {
@@ -172,7 +175,7 @@ fn bool_property(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> R
     bool::try_from(&value).map_err(|_| UNVERIFIED)
 }
 
-fn runtime_id(element: &IUIAutomationElement) -> Result<Vec<i32>, &'static str> {
+pub(super) fn runtime_id(element: &IUIAutomationElement) -> Result<Vec<i32>, &'static str> {
     let array = unsafe { element.GetRuntimeId() }.map_err(|_| UNVERIFIED)?;
     if array.is_null() {
         return Err(UNVERIFIED);

@@ -3,6 +3,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from .diagnostics import WindowsDiagnostics
+from .escape import NativeEscapeWatcher
+
 if TYPE_CHECKING:
     from runtime.safety import StopFlag
 
@@ -25,9 +28,12 @@ class UnavailableWatcher:
 
 
 class WindowsGuards:
+    def __init__(self, diagnostics: WindowsDiagnostics) -> None:
+        self._diagnostics = diagnostics
+
     def escape_watcher(self, stop: StopFlag, window_s: float = 0.45,
-                       on_stop: Callable[[], None] | None = None) -> UnavailableWatcher:
-        return UnavailableWatcher(stop)
+                       on_stop: Callable[[], None] | None = None) -> NativeEscapeWatcher:
+        return NativeEscapeWatcher(self._diagnostics, stop, window_s, on_stop)
 
     def takeover_watcher(self, stop: StopFlag,
                          on_takeover: Callable[[str], None] | None = None) -> UnavailableWatcher:

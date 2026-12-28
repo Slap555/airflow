@@ -2,6 +2,7 @@ mod focus;
 mod guard;
 mod input;
 mod security;
+mod tree;
 
 use serde::Deserialize;
 use crate::{decode, encode, policy::{Batch, KeyRequest, TextRequest, text_batches}};
@@ -15,6 +16,10 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
         ("screen", "focused") => {
             decode::<Empty>(payload)?;
             encode(&focus::read()?)
+        }
+        ("screen", "tree") => {
+            decode::<Empty>(payload)?;
+            encode(&tree::read()?)
         }
         ("security", "foreground") => {
             decode::<Empty>(payload)?;
