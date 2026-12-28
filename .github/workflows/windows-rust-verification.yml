@@ -1,0 +1,39 @@
+name: Windows Rust verification (fa16565)
+on:
+  push:
+    branches: [ci/windows-rust-fa16565]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact source commit
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: fa165653f37af353340df9b3c34f1df46b591f52
+          persist-credentials: false
+      - name: Verify toolchain and commit
+        id: toolchain
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          if ((git rev-parse HEAD).Trim() -ne 'fa165653f37af353340df9b3c34f1df46b591f52') { throw 'Wrong source revision' }
+          rustc --version --verbose
+          cargo --version
+          $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+          Write-Host "Runner elevated administrator: $($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+      - name: cargo test wire
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        shell: pwsh
+        run: cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
+      - name: cargo build native
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        shell: pwsh
+        run: cargo build --locked --manifest-path clients/windows/native/Cargo.toml
+      - name: cargo test native
+        if: ${{ always() && steps.checkout.outcome == 'success' }}
+        shell: pwsh
+        run: cargo test --locked --manifest-path clients/windows/native/Cargo.toml
