@@ -1,4 +1,4 @@
-"""The prefilter's encoder on torch: kept only as the fallback for a machine with torch and no MLX.
+"""The prefilter's encoder on torch: a fallback and the Windows local CPU backend.
 
 It loads multilingual-e5-small through transformers and pools its last hidden state over the
 attention mask, exactly as the prefilter always did. A runtime that has MLX never reaches this
@@ -7,7 +7,7 @@ module (action/mlx_encoder.py), so the product does not need torch installed.
 from __future__ import annotations
 
 import json
-import os
+from pathlib import Path
 
 import numpy as np
 
@@ -19,9 +19,9 @@ MAX_TOKENS = 48
 
 def _is_packed(folder: str) -> bool:
     """Whether the weights in `folder` are packed for MLX (action/mlx_encoder.py), which this
-    encoder cannot read."""
+    encoder reads only in local-only mode."""
     try:
-        with open(os.path.join(folder, "config.json"), encoding="utf-8") as handle:
+        with (Path(folder) / "config.json").open(encoding="utf-8") as handle:
             return bool((json.load(handle) or {}).get("quantization"))
     except (OSError, ValueError):
         return False
@@ -30,16 +30,26 @@ def _is_packed(folder: str) -> bool:
 class TorchEncoder:
     name = "torch"
 
-    def __init__(self, folder: str, device: str = "cpu"):
+    def __init__(self, folder: str, device: str = "cpu", *, local_only: bool = False) -> None:
         """Load the model in `folder` on `device` when torch can run there, else the processor."""
-        if _is_packed(folder):
+        packed = _is_packed(folder)
+        if packed and not local_only:
             raise RuntimeError(f"{folder}: the prefilter is packed for MLX and this machine has no MLX to read it")
+        if local_only and not Path(folder).is_dir():
+            raise FileNotFoundError(f"local prefilter weights are missing: {folder}")
         import torch
         from transformers import AutoModel, AutoTokenizer
         self.torch = torch
         self.device = select_device(torch, device)
-        self.tokenizer = AutoTokenizer.from_pretrained(folder)
-        self.net = AutoModel.from_pretrained(folder).eval().to(self.device)
+        options = {"local_files_only": True, "trust_remote_code": False} if local_only else {}
+        self.tokenizer = AutoTokenizer.from_pretrained(folder, **options)
+        if packed:
+            from .packed import load_encoder
+            self.net = load_encoder(Path(folder))
+        else:
+            model_options = {"attn_implementation": "eager", **options} if local_only else options
+            self.net = AutoModel.from_pretrained(folder, **model_options)
+        self.net = self.net.eval().to(self.device)
         self.hidden_size = int(self.net.config.hidden_size)
 
     def embed(self, texts: list[str], prefix: str = "") -> np.ndarray:

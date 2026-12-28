@@ -11,6 +11,7 @@ from __future__ import annotations
 import gc
 import hashlib
 import re
+import sys
 import threading
 from collections.abc import Callable
 from importlib.util import find_spec
@@ -25,6 +26,7 @@ from runtime.lang import fold
 if TYPE_CHECKING:
     from .mlx_encoder import MlxEncoder
     from .torch_encoder import TorchEncoder
+    from .windows_encoder import WindowsEncoder
 
 MODEL = "intfloat/multilingual-e5-small"
 _WORD = re.compile(r"\w{4,}")
@@ -144,7 +146,10 @@ class Prefilter:
         model = model or environment.variable("PREFILTER") or tuned or MODEL
         self.model = model
         from runtime import mem
-        self.device = device if device is not None else mem.prefilter_device()
+        default_device = mem.prefilter_device()
+        if sys.platform == "win32":
+            default_device = environment.variable("PREFILTER_DEVICE") or "auto"
+        self.device = device if device is not None else default_device
         self._lock = threading.Lock()
         self._labels_lock = threading.Lock()
         self.net = None
@@ -152,15 +157,18 @@ class Prefilter:
         self.ensure()
         self._embed(["warm up"], "query: ")
 
-    def _build(self) -> MlxEncoder | TorchEncoder:
-        """The encoder for this machine: MLX when it is installed, torch only as the fallback."""
+    def _build(self) -> MlxEncoder | TorchEncoder | WindowsEncoder:
+        """Choose the platform encoder; Windows uses only local weights."""
+        if sys.platform == "win32":
+            from .windows_encoder import WindowsEncoder
+            return WindowsEncoder(self.model, self.device)
         if has_mlx():
             from .mlx_encoder import MlxEncoder
             return MlxEncoder(self.model)
         from .torch_encoder import TorchEncoder
         return TorchEncoder(self.model, self.device)
 
-    def ensure(self) -> MlxEncoder | TorchEncoder:
+    def ensure(self) -> MlxEncoder | TorchEncoder | WindowsEncoder:
         """Load the encoder if it was let go, and return it."""
         with self._lock:
             if self.net is None:
