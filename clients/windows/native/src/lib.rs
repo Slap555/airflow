@@ -44,7 +44,7 @@ pub fn dispatch(operation: &str, payload: &[u8]) -> Result<Vec<u8>, &'static str
     match module {
         "system" => system(suffix, payload),
         #[cfg(windows)]
-        "screen" | "input" | "guard" => windows::dispatch(module, suffix, payload),
+        "screen" | "input" | "guard" | "security" => windows::dispatch(module, suffix, payload),
         _ => Err(UNKNOWN_OPERATION),
     }
 }
@@ -73,6 +73,10 @@ fn split_operation(operation: &str) -> Result<(&str, &str), &'static str> {
 fn system(operation: &str, payload: &[u8]) -> Result<Vec<u8>, &'static str> {
     match operation {
         "version" => answer_version(payload),
+        "input_enabled" => {
+            decode::<EmptyRequest>(payload)?;
+            encode(&cfg!(all(windows, feature = "desktop-input")))
+        }
         _ => Err(UNKNOWN_OPERATION),
     }
 }

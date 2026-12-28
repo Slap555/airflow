@@ -16,6 +16,10 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
             decode::<Empty>(payload)?;
             encode(&focus::read()?)
         }
+        ("security", "foreground") => {
+            decode::<Empty>(payload)?;
+            encode(&security::read_foreground_security()?)
+        }
         ("guard", "start") => {
             decode::<Empty>(payload)?;
             encode(&guard::start()?)
@@ -54,14 +58,26 @@ mod tests {
         let status: serde_json::Value = serde_json::from_slice(&status).unwrap();
         assert_eq!(status["armed"], false);
         assert_eq!(status["stopped"], true);
+        assert_eq!(status["escape_detected"], false);
         assert_eq!(status["generation"], serde_json::Value::Null);
         let request = br#"{"generation":1,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]},"key":"enter"}"#;
         assert!(dispatch("input", "key", request).is_err());
     }
 
+    #[cfg(not(feature = "desktop-input"))]
+    #[test]
+    fn default_build_refuses_input_before_accessing_any_guard_or_desktop() {
+        let request = br#"{"generation":1,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]},"key":"enter"}"#;
+        assert_eq!(dispatch("input", "key", request), Err("native desktop input is disabled"));
+        let request = br#"{"generation":1,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]},"text":"hello"}"#;
+        assert_eq!(dispatch("input", "text", request), Err("native desktop input is disabled"));
+        assert_eq!(crate::dispatch("system.input_enabled", b"{}"), Ok(b"false".to_vec()));
+    }
+
     #[test]
     fn invalid_payloads_are_rejected_before_desktop_access() {
         assert!(dispatch("screen", "focused", br#"{"pid":1}"#).is_err());
+        assert!(dispatch("security", "foreground", br#"{"pid":1}"#).is_err());
         assert!(dispatch("guard", "start", br#"{"unexpected":true}"#).is_err());
         assert!(dispatch("input", "text",
             br#"{"generation":1,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]},"text":"a\nb"}"#).is_err());

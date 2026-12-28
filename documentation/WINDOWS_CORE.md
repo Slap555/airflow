@@ -40,12 +40,16 @@ float32, so it needs substantially more RAM than the on-disk packed weights.
 
 `runtime.host._make("win32")` creates a `WindowsHost`. Its local file adapter and
 `native_version()` diagnostic are usable; its native DLL path is absolute and interpreter-relative.
-The native bridge currently implements only `system.version`. A successful handshake is not
-evidence of UI Automation, secure-field detection, stop hooks or input support. Screen and input
-capabilities raise an explicit permission error; guards report unhealthy and keep secure input
-active when the probe is unknown. Other unsupported desktop capabilities also refuse access.
-`runtime.axtree.make_reader` refuses before constructing a Mac reader on Windows. These deliberate
-refusals are temporary readiness gates, not a mock implementation or permission grants.
+The default bridge can report verified focus metadata, foreground and caller token
+security, and the explicit stop observer's generation and status via
+`WindowsHost.diagnostics`. Native input is disabled by default and the Python bridge refuses
+every input operation. Screen and input capabilities still raise permission errors; engine guards
+report unhealthy and keep secure input active. Other unsupported desktop capabilities also refuse
+access. `runtime.axtree.make_reader` refuses before constructing a Mac reader on Windows. These
+deliberate refusals are temporary readiness gates, not a mock implementation or permission grants.
+
+See [the native bridge diagnostic](../clients/windows/native/README.md#manual-python-diagnostic-windows-1011)
+for the manual non-elevated focus and physical double Escape check.
 
 ## Offline verification
 
@@ -65,7 +69,8 @@ schema, and malformed spending and failure fields are rejected.
 
 - Run Rust tests with the crate's required toolchain and confirm CPU inference against the actual
   packs on Windows 10/11; no model download or hardware execution occurs in the fake tests.
-- Implement and verify native UIA, DPI conversion, targeted input and stop/takeover hooks using
+- Verify the native focus and double Escape diagnostic on a standard-user Windows 10/11 desktop,
+  and implement and verify complete UIA, DPI conversion, targeted input and takeover hooks using
   the already declared Rust Windows API dependencies. Do not remove the desktop refusal before
   every guard and native capability passes the [porting gate](PORTING.md).
 - Port speech recognition and other remaining host capabilities. Keep DirectML deferred until

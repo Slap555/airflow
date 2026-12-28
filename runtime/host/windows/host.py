@@ -5,6 +5,7 @@ from typing import NoReturn
 from ..base import Apps, Audio, Browser, Clipboard, Input, Pixels, ScreenReader, Secrets, Voice
 from ..files import LocalFiles
 from .bridge import Bridge, Transport
+from .diagnostics import WindowsDiagnostics
 from .guards import WindowsGuards
 from .permissions import WindowsPermissions
 
@@ -21,17 +22,14 @@ def refuse_desktop() -> NoReturn:
 class WindowsHost:
     def __init__(self, transport: Transport | None = None) -> None:
         self.transport = transport if transport is not None else Bridge()
+        self.diagnostics = WindowsDiagnostics(self.transport)
         self.files = LocalFiles()
         self.guards = WindowsGuards()
         self.permissions = WindowsPermissions()
 
     def native_version(self) -> int | None:
         """Read the bridge version, not its desktop readiness."""
-        try:
-            result = self.transport.call("system.version", {})
-        except OSError:
-            return None
-        return result if type(result) is int and result == 1 else None
+        return self.diagnostics.native_version()
 
     @property
     def screen(self) -> ScreenReader:

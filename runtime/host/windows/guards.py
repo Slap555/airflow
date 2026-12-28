@@ -38,5 +38,5 @@ class WindowsGuards:
         return UnavailableWatcher()
 
     def secure_input_active(self) -> bool:
-        """No verified UIA password or secure-desktop probe exists yet."""
+        """Diagnostic observations never grant the engine secure-input permission."""
         return True

@@ -16,12 +16,12 @@ use ::windows::Win32::UI::Accessibility::{
     UIA_HasKeyboardFocusPropertyId, UIA_IsEnabledPropertyId, UIA_PROPERTY_ID,
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    ES_PASSWORD, GWL_STYLE, GUITHREADINFO, GetClassNameW, GetForegroundWindow,
+    ES_PASSWORD, GWL_STYLE, GUITHREADINFO, GetClassNameW,
     GetGUIThreadInfo, GetWindowLongW, GetWindowThreadProcessId,
 };
 
 use crate::policy::{MAX_RUNTIME_ID, Target};
-use super::security::{verify_desktop, verify_process};
+use super::security::{foreground_process, verify_desktop, verify_process};
 
 const UNVERIFIED: &str = "focused element cannot be verified";
 const MAX_ANCESTORS: usize = 32;
@@ -61,16 +61,8 @@ impl Drop for RuntimeId {
 
 pub(super) fn foreground() -> Result<Foreground, &'static str> {
     verify_desktop()?;
-    let hwnd = unsafe { GetForegroundWindow() };
-    if hwnd.0.is_null() {
-        return Err(UNVERIFIED);
-    }
-
-    let mut pid = 0;
-    let thread = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
-    if thread == 0 || pid == 0 {
-        return Err(UNVERIFIED);
-    }
+    let process = foreground_process()?;
+    let (hwnd, pid, thread) = (process.hwnd, process.pid, process.thread);
     verify_process(pid)?;
 
     let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };

@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc};
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering}, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -26,6 +26,9 @@ const LOOP_INTERVAL: Duration = Duration::from_millis(10);
 const MAX_HEARTBEAT_AGE_MS: u64 = 250;
 const START_TIMEOUT: Duration = Duration::from_secs(2);
 const GUARD_ERROR: &str = "stop guard unavailable";
+const RUNNING: u8 = 0;
+const STOPPED: u8 = 1;
+const ESCAPE_DETECTED: u8 = 2;
 
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -39,7 +42,7 @@ pub(super) struct Session {
     started: Instant,
     heartbeat: AtomicU64,
     installed: AtomicBool,
-    stopped: AtomicBool,
+    stop_reason: AtomicU8,
     exit: AtomicBool,
 }
 
@@ -58,7 +61,15 @@ impl Session {
     }
 
     pub(super) fn stop(&self) {
-        self.stopped.store(true, Ordering::Release);
+        self.latch(STOPPED);
+    }
+
+    fn stop_from_escape(&self) {
+        self.latch(ESCAPE_DETECTED);
+    }
+
+    fn latch(&self, reason: u8) {
+        let _ = self.stop_reason.compare_exchange(RUNNING, reason, Ordering::AcqRel, Ordering::Acquire);
     }
 
     pub(super) fn armed(&self) -> bool {
@@ -66,7 +77,7 @@ impl Session {
             self.stop();
             return false;
         }
-        !self.stopped.load(Ordering::Acquire) && !self.exit.load(Ordering::Acquire)
+        self.stop_reason.load(Ordering::Acquire) == RUNNING && !self.exit.load(Ordering::Acquire)
     }
 }
 
@@ -81,6 +92,7 @@ pub(super) struct Status {
     installed: bool,
     heartbeat_recent: bool,
     stopped: bool,
+    escape_detected: bool,
     armed: bool,
 }
 
@@ -89,18 +101,24 @@ pub(super) fn status() -> Result<Status, &'static str> {
     Ok(match worker.as_ref() {
         Some(worker) => {
             let session = &worker.session;
-            let armed = session.armed();
+            let installed = session.installed.load(Ordering::Acquire);
+            let heartbeat_recent = session.recent();
+            if !installed || !heartbeat_recent || session.exit.load(Ordering::Acquire) {
+                session.stop();
+            }
+            let reason = session.stop_reason.load(Ordering::Acquire);
             Status {
                 generation: Some(session.generation),
-                installed: session.installed.load(Ordering::Acquire),
-                heartbeat_recent: session.recent(),
-                stopped: session.stopped.load(Ordering::Acquire),
-                armed,
+                installed,
+                heartbeat_recent,
+                stopped: reason != RUNNING,
+                escape_detected: reason == ESCAPE_DETECTED,
+                armed: installed && heartbeat_recent && reason == RUNNING,
             }
         }
         None => Status {
             generation: None, installed: false, heartbeat_recent: false,
-            stopped: true, armed: false,
+            stopped: true, escape_detected: false, armed: false,
         },
     })
 }
@@ -117,7 +135,7 @@ pub(super) fn start() -> Result<u64, &'static str> {
         |value| value.checked_add(1)).map_err(|_| GUARD_ERROR)?;
     let session = Arc::new(Session {
         generation, started: Instant::now(), heartbeat: AtomicU64::new(0),
-        installed: AtomicBool::new(false), stopped: AtomicBool::new(false),
+        installed: AtomicBool::new(false), stop_reason: AtomicU8::new(RUNNING),
         exit: AtomicBool::new(false),
     });
     let (sender, receiver) = mpsc::sync_channel(1);
@@ -231,7 +249,7 @@ unsafe extern "system" fn callback(code: i32, wparam: WPARAM, lparam: LPARAM) ->
                         && let Some((session, taps)) = state.as_mut()
                         && taps.update(down, injected, event.time)
                     {
-                        session.stop();
+                        session.stop_from_escape();
                     }
                 });
             }
@@ -248,11 +266,28 @@ mod tests {
     fn missing_heartbeat_latches_stop_even_if_heartbeat_recovers() {
         let session = Session {
             generation: 1, started: Instant::now(), heartbeat: AtomicU64::new(0),
-            installed: AtomicBool::new(true), stopped: AtomicBool::new(false),
+            installed: AtomicBool::new(true), stop_reason: AtomicU8::new(RUNNING),
             exit: AtomicBool::new(false),
         };
         assert!(!session.armed());
         session.pulse();
         assert!(!session.armed());
+        session.stop_from_escape();
+        assert_eq!(session.stop_reason.load(Ordering::Acquire), STOPPED);
+    }
+
+    #[test]
+    fn physical_escape_reason_is_latched_before_later_guard_loss() {
+        let session = Session {
+            generation: 1, started: Instant::now(), heartbeat: AtomicU64::new(0),
+            installed: AtomicBool::new(true), stop_reason: AtomicU8::new(RUNNING),
+            exit: AtomicBool::new(false),
+        };
+        session.pulse();
+        assert!(session.armed());
+        session.stop_from_escape();
+        session.stop();
+        assert!(!session.armed());
+        assert_eq!(session.stop_reason.load(Ordering::Acquire), ESCAPE_DETECTED);
     }
 }

@@ -1,6 +1,8 @@
 use std::mem::size_of;
 
-use ::windows::Win32::Foundation::{CloseHandle, HANDLE};
+use serde::Serialize;
+
+use ::windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
 use ::windows::Win32::Security::{
     GetTokenInformation, TOKEN_INFORMATION_CLASS, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
     TokenElevation, TokenIntegrityLevel, TokenUIAccess,
@@ -14,7 +16,10 @@ use ::windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
+use ::windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
 const ACCESS_DENIED: &str = "process security cannot be verified";
+const FOREGROUND_DENIED: &str = "foreground process cannot be verified";
 const DESKTOP_DENIED: &str = "input desktop cannot be verified";
 const HIGH_INTEGRITY_RID: u32 = 0x3000;
 const MANDATORY_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 16];
@@ -60,31 +65,93 @@ fn desktop_name(desktop: HDESK) -> Result<String, &'static str> {
     String::from_utf16(&name[..units - 1]).map_err(|_| DESKTOP_DENIED)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ForegroundProcess {
+    pub hwnd: HWND,
+    pub pid: u32,
+    pub thread: u32,
+}
+
+#[derive(Serialize)]
+struct ProcessSecurity {
+    pid: u32,
+    elevated: bool,
+    ui_access: bool,
+    integrity_rid: u32,
+}
+
+impl ProcessSecurity {
+    fn is_restricted(&self) -> bool {
+        self.elevated || self.ui_access || self.integrity_rid >= HIGH_INTEGRITY_RID
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct ForegroundSecurity {
+    hwnd: usize,
+    caller: ProcessSecurity,
+    target: ProcessSecurity,
+    passes_token_check: bool,
+}
+
+pub(super) fn foreground_process() -> Result<ForegroundProcess, &'static str> {
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return Err(FOREGROUND_DENIED);
+    }
+    let mut pid = 0;
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if thread == 0 || pid == 0 {
+        return Err(FOREGROUND_DENIED);
+    }
+    Ok(ForegroundProcess { hwnd, pid, thread })
+}
+
+pub(super) fn read_foreground_security() -> Result<ForegroundSecurity, &'static str> {
+    verify_desktop()?;
+    let before = foreground_process()?;
+    let caller = read_process_security(unsafe { GetCurrentProcessId() })?;
+    let target = read_process_security(before.pid)?;
+    let passes_token_check = verify_tokens(&caller, &target).is_ok();
+
+    verify_desktop()?;
+    if foreground_process()? != before {
+        return Err(FOREGROUND_DENIED);
+    }
+    Ok(ForegroundSecurity {
+        hwnd: before.hwnd.0 as usize, caller, target, passes_token_check,
+    })
+}
+
 pub(super) fn verify_process(pid: u32) -> Result<(), &'static str> {
-    let caller = integrity(unsafe { GetCurrentProcessId() })?;
-    let target = integrity(pid)?;
-    if target > caller {
+    let caller = read_process_security(unsafe { GetCurrentProcessId() })?;
+    let target = read_process_security(pid)?;
+    verify_tokens(&caller, &target)
+}
+
+fn verify_tokens(caller: &ProcessSecurity, target: &ProcessSecurity) -> Result<(), &'static str> {
+    if caller.is_restricted() || target.is_restricted() {
+        return Err("elevated, high integrity or UIAccess process is refused");
+    }
+    if target.integrity_rid > caller.integrity_rid {
         return Err("target integrity exceeds caller");
     }
     Ok(())
 }
 
-fn integrity(pid: u32) -> Result<u32, &'static str> {
+fn read_process_security(pid: u32) -> Result<ProcessSecurity, &'static str> {
     let process = OwnedHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
         .map_err(|_| ACCESS_DENIED)?);
     let mut token = HANDLE::default();
     unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut token) }.map_err(|_| ACCESS_DENIED)?;
     let token = OwnedHandle(token);
 
-    if token_flag(token.0, TokenElevation)? != 0 || token_flag(token.0, TokenUIAccess)? != 0 {
-        return Err("elevated or UIAccess process is refused");
-    }
-
-    let rid = integrity_rid(token.0)?;
-    if rid >= HIGH_INTEGRITY_RID {
-        return Err("high integrity process is refused");
-    }
-    Ok(rid)
+    Ok(ProcessSecurity {
+        pid,
+        elevated: token_flag(token.0, TokenElevation)? != 0,
+        ui_access: token_flag(token.0, TokenUIAccess)? != 0,
+        integrity_rid: integrity_rid(token.0)?,
+    })
 }
 
 fn token_flag(token: HANDLE, class: TOKEN_INFORMATION_CLASS) -> Result<u32, &'static str> {
@@ -125,4 +192,28 @@ fn integrity_rid(token: HANDLE) -> Result<u32, &'static str> {
         return Err(ACCESS_DENIED);
     }
     Ok(u32::from_le_bytes(sid[8..12].try_into().map_err(|_| ACCESS_DENIED)?))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn token(integrity_rid: u32, elevated: bool, ui_access: bool) -> ProcessSecurity {
+        ProcessSecurity { pid: 1, elevated, ui_access, integrity_rid }
+    }
+
+    #[test]
+    fn token_policy_refuses_elevated_high_integrity_uiaccess_and_higher_targets() {
+        let medium = token(0x2000, false, false);
+        let low = token(0x1000, false, false);
+        assert!(verify_tokens(&medium, &medium).is_ok());
+        assert!(verify_tokens(&medium, &low).is_ok());
+        assert!(verify_tokens(&low, &medium).is_err());
+        for restricted in [token(0x2000, true, false), token(0x2000, false, true),
+            token(HIGH_INTEGRITY_RID, false, false)] {
+            assert!(verify_tokens(&medium, &restricted).is_err());
+            assert!(verify_tokens(&restricted, &medium).is_err());
+        }
+    }
 }

@@ -14,6 +14,9 @@ use super::{focus, guard};
 static DELIVERY: Mutex<()> = Mutex::new(());
 
 pub(super) fn send(target: &Target, generation: u64, batches: &[Batch]) -> Result<(), &'static str> {
+    if !cfg!(feature = "desktop-input") {
+        return Err("native desktop input is disabled");
+    }
     let session = guard::session(generation)?;
     let _delivery = DELIVERY.lock().map_err(|_| "keyboard delivery unavailable")?;
     let result = deliver(target, batches, || session.armed(),

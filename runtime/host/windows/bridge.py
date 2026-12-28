@@ -10,6 +10,10 @@ from typing import Protocol
 NATIVE_LIBRARY_NAME = "airflow_native.dll"
 MAXIMUM_MESSAGE_BYTES = 64 * 1024 * 1024
 STATUS_OK = 0
+DIAGNOSTIC_OPERATIONS = frozenset({
+    "system.version", "system.input_enabled", "screen.focused", "security.foreground",
+    "guard.start", "guard.status", "guard.stop",
+})
 
 
 class _Reply(ctypes.Structure):
@@ -27,7 +31,11 @@ class Library(Protocol):
 
 
 class Bridge:
-    def __init__(self) -> None:
+    def __init__(self, path: Path | None = None) -> None:
+        if path is not None and not path.is_absolute():
+            raise OSError("the native Airflow library path must be absolute")
+
+        self._path = path
         self._native: Library | None = None
         self._load_lock = threading.Lock()
 
@@ -37,6 +45,9 @@ class Bridge:
         Raises:
             OSError: The native library is unavailable, the call failed or the reply is not JSON.
         """
+        if operation not in DIAGNOSTIC_OPERATIONS:
+            raise PermissionError("the Windows Python bridge permits diagnostics only")
+
         request = encode_request(operation, payload)
         status, answer = self._library().call(operation, request)
 
@@ -45,14 +56,14 @@ class Bridge:
     def _library(self) -> Library:
         with self._load_lock:
             if self._native is None:
-                self._native = load_library(library_path())
+                self._native = load_library(str(self._path) if self._path is not None else library_path())
 
             return self._native
 
 
 class _CtypesLibrary:
     def __init__(self, path: str) -> None:
-        library = ctypes.WinDLL(path)
+        library = ctypes.CDLL(path)
 
         try:
             self._call = library.airflow_call
@@ -108,7 +119,7 @@ def load_library(path: str) -> Library:
     """Load the native library at `path` for this platform.
 
     Args:
-        path: Absolute path to the library beside the interpreter.
+        path: Explicit absolute library path; the default is beside the interpreter.
 
     Raises:
         OSError: The platform is not Windows, the path is relative or no library sits there.

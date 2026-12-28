@@ -42,14 +42,29 @@ def test_bridge_sends_the_operation_and_a_compact_json_object() -> None:
 def test_bridge_decodes_a_native_object_into_a_dictionary() -> None:
     native = FakeNativeLibrary(bridge.STATUS_OK, b'{"window":"Airflow"}')
 
-    assert FakeBridge(native).call("screen.window", {"pid": 7}) == {"window": "Airflow"}
+    assert FakeBridge(native).call("screen.focused", {}) == {"window": "Airflow"}
+
+
+@pytest.mark.parametrize("operation", ["input.key", "input.text", "input.click", "unknown"])
+def test_diagnostic_bridge_refuses_active_or_unknown_operations_before_loading(operation: str) -> None:
+    native = FakeNativeLibrary(bridge.STATUS_OK, b"true")
+
+    with pytest.raises(PermissionError, match="diagnostics only"):
+        FakeBridge(native).call(operation, {})
+
+    assert native.calls == []
+
+
+def test_bridge_refuses_an_explicit_relative_library_path() -> None:
+    with pytest.raises(OSError, match="absolute"):
+        Bridge(Path("airflow_native.dll"))
 
 
 def test_bridge_raises_oserror_when_the_native_call_is_rejected() -> None:
     native = FakeNativeLibrary(1, b"")
 
     with pytest.raises(OSError):
-        FakeBridge(native).call("printer.queue", {})
+        FakeBridge(native).call("screen.focused", {})
 
 
 def test_bridge_raises_oserror_when_the_native_answer_is_malformed() -> None:
