@@ -113,7 +113,7 @@ pub(super) fn start() -> Result<u64, &'static str> {
         return Err("stop previous guard before starting another");
     }
 
-    let generation = NEXT_GENERATION.fetch_update(Ordering::Relaxed, Ordering::Relaxed,
+    let generation = NEXT_GENERATION.try_update(Ordering::Relaxed, Ordering::Relaxed,
         |value| value.checked_add(1)).map_err(|_| GUARD_ERROR)?;
     let session = Arc::new(Session {
         generation, started: Instant::now(), heartbeat: AtomicU64::new(0),

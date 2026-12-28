@@ -53,7 +53,7 @@ pub unsafe extern "C" fn airflow_call(
     unsafe {
         with_request(request, |operation, payload| {
             match dispatch(operation, payload) {
-                Ok(answer) => unsafe { store_answer(reply, answer) },
+                Ok(answer) => store_answer(reply, answer),
                 Err(_error) => STATUS_REJECTED,
             }
         })
