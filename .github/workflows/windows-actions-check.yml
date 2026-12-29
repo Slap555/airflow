@@ -1,0 +1,33 @@
+name: Windows actions check
+on:
+  push:
+    branches: [ci/windows-actions-continuous-final]
+
+permissions:
+  contents: read
+
+jobs:
+  native-and-app:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup update stable
+      - run: cargo test --locked --manifest-path clients/windows/native/Cargo.toml
+      - run: cargo test --locked --manifest-path clients/windows/native/Cargo.toml --features desktop-input
+      - run: cargo build --locked --manifest-path clients/windows/native/Cargo.toml --features desktop-input
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix clients/windows/app
+      - run: npm run build --prefix clients/windows/app
+      - run: cargo test --locked --manifest-path clients/windows/app/src-tauri/Cargo.toml
+      - run: cargo build --locked --manifest-path clients/windows/app/src-tauri/Cargo.toml
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: '0.13.10'
+          python-version: '3.12'
+      - run: uv sync --locked --python 3.12
+      - run: uv run --no-sync python -m pytest -q tests/host/test_windows_preview.py tests/host/test_windows_continuous.py tests/host/test_windows_bridge.py tests/host/test_windows_diagnostics.py tests/host/test_windows_escape.py
