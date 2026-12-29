@@ -174,3 +174,34 @@ fn choosing_no_account_removes_cloud_and_conversation_without_consent() {
     assert_eq!(command["changes"]["cloud"], "off");
     assert_eq!(command["changes"]["conversation"], "off");
 }
+
+#[test]
+fn voice_preview_uses_existing_start_stop_and_blocks_late_marks() {
+    let (mut connection, sent, events) = fake_connection();
+    sent.recv_timeout(WAIT).unwrap();
+    assert!(connection.start_voice().is_err());
+    events.send(fixture("ready")).unwrap();
+    wait_for(&mut connection, |status| status.phase == Phase::Ready);
+
+    connection.start_voice().unwrap();
+    let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+    assert_eq!(command["type"], "start");
+    assert!(connection.start_voice().is_err());
+    assert!(connection.check_permissions().is_err());
+
+    events.send(br#"{"v":1,"type":"state","value":"listening"}"#.to_vec()).unwrap();
+    wait_for(&mut connection, |status| status.voice_state == Some(airflow_wire::CoreState::Listening));
+    let ring = br#"{"v":1,"type":"overlay","op":"ring","frame":[80,80,160,40],"label":"","ms":8000}"#;
+    events.send(ring.to_vec()).unwrap();
+    wait_for(&mut connection, |status| !status.marks.active(Instant::now()).is_empty());
+
+    connection.stop_voice().unwrap();
+    let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+    assert_eq!(command["type"], "stop");
+    events.send(ring.to_vec()).unwrap();
+    events.send(br#"{"v":1,"type":"state","value":"stopped"}"#.to_vec()).unwrap();
+    let stopped = wait_for(&mut connection, |status| !status.voice_active);
+    assert!(stopped.marks.active(Instant::now()).is_empty());
+    drop(events);
+    connection.shutdown();
+}

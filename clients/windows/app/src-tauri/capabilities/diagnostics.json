@@ -12,6 +12,8 @@
     "allow-key-set",
     "allow-models-list",
     "allow-preview-overlay",
-    "allow-clear-overlay"
+    "allow-clear-overlay",
+    "allow-start-voice-preview",
+    "allow-stop-voice-preview"
   ]
 }

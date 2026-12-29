@@ -58,6 +58,14 @@ function Settings({ session }: { session: Session }) {
             onSave={(changes, consent) => void session.perform(() => core.settingsSet(changes, consent))} />}
       {(page === "general" || page === "privacy") && <PermissionsPanel permissions={status.permissions}
         onCheck={session.checkPermissions} disabled={status.phase !== "ready" || busy} />}
+      {page === "screen" && <section className="panel">
+        <h2>{t("voicePreview")}</h2><p>{t("voiceHint")}</p>
+        {status.voice_active && <p role="status">{t("voiceActive")}</p>}
+        <div className="button-row">
+          <button disabled={busy || status.phase !== "ready"} onClick={() => void session.perform(core.startVoicePreview)}>{t("startVoice")}</button>
+          <button className="secondary" disabled={!status.voice_active} onClick={() => void session.perform(core.stopVoicePreview)}>{t("stopVoice")}</button>
+        </div>
+      </section>}
       {page === "screen" && <section className="panel overlay-preview">
         <h2>{t("overlay")}</h2><p>{t("overlayHint")}</p>
         <div className="button-row">

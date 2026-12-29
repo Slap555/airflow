@@ -14,9 +14,10 @@ Closing the settings window hides it; the transport owns the child job object.
 
 The main window is granted only named IPC operations for connection, permission
 reports, settings and providers. It cannot send raw wire records or choose
-program paths, URLs or desktop input. It does not send start or say. The
-WindowsHost engine refusal, default native input flag and stop guards are unchanged.
-No voice, native hook or model download is started by this client.
+program paths, URLs or desktop input. It can send Start and Stop for an explicit
+one-shot local voice preview, but not Say. The WindowsHost engine refusal,
+default native input flag and stop guards are unchanged. Connecting does not
+start voice, the native hook or a model download.
 
 Settings writes use protocol v1 changes, with confirmation from the core, not
 optimistic updates. The read-only conversation_failed flag is never written.
@@ -103,8 +104,9 @@ Connected. These are manual client checks, not automated UI tests.
 
 The single-monitor native P0 checks passed on real standard-user Windows,
 including 125% and 150% with zero physical-pixel error. Mixed-DPI multimonitor
-validation awaits a second physical display. Actual CPU inference with the
-trained Qwen selector and prefilter packs is still a separate required check.
+validation awaits a second physical display. The trained Qwen CPU selector and
+prefilter benchmark passed on real Windows at `a1ac52d`; physical voice-to-overlay
+validation remains a separate required check.
 The full engine host readiness gate, capture, hotkeys, and installer are not enabled
 in this scaffold. DirectML remains deferred.
 
@@ -199,6 +201,33 @@ multimonitor validation is complete. Failed click-through style or DPI checks
 hide the overlay. Capture exclusion is requested and checked when available;
 Windows does not guarantee exclusion from every capture API.
 
+
+### Voice-to-overlay preview
+
+Install the local speech model using [the pinned Whisper download and offline
+instructions](../../../documentation/WINDOWS_CORE.md#local-voice-preview).
+Rebuild the app and restage the runtime from this revision, using a new empty
+payload folder (for example `dist/windows-payload-voice`). The staged runtime
+uses the same AIRFLOW_MODELS location as the benchmark.
+
+Connect core, choose English or Spanish, and open a normal non-elevated app
+with named visible controls (for example Calculator). Use **Screen > Start
+local voice preview** or **Voice preview (local)** in the tray. Settings hides
+before listening. When the overlay prompts, switch to the target window and
+keep focus there. Speak one instruction naming a visible button, such as
+"Press the Plus button" if the button is named Plus. Wait for the inference
+result. A supported selection shows the ring and suggestion for eight seconds;
+the button must not be pressed and the application state must not change.
+
+Repeat with no speech, a changed foreground window, an elevated window or a
+password field, and double Escape during capture or inference. No result ring
+should appear for a refused or cancelled preview. Verify that tray **Cancel
+voice preview** also cancels, and that the next explicit preview can start after
+the worker finishes. No microphone capture should occur just from connecting.
+The six-second recording window is fixed for this first implementation.
+Measure first load, STT and subsequent voice-to-overlay latency separately from
+the existing selector benchmark. This is a manual, single-monitor test, not a
+test of automatic desktop input.
 
 ### Shared visual design
 

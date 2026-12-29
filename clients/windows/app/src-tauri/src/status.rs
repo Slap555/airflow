@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use airflow_wire::{Event, Models, Permissions, Ready, WireError, decode_event};
+use airflow_wire::{CoreState, Event, Models, Permissions, Ready, WireError, decode_event};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -31,13 +31,17 @@ pub struct Status {
     #[serde(skip)]
     pub marks: crate::overlay::Marks,
     pub pending: Option<Request>,
+    pub voice_active: bool,
+    pub voice_state: Option<CoreState>,
+    #[serde(skip)]
+    voice_cancelled: bool,
     #[serde(skip)]
     request_deadline: Option<Instant>,
 }
 
 impl Status {
     pub fn new(phase: Phase) -> Self {
-        Self { phase, ready: None, permissions: None, error: None, models: None, pending: None, request_deadline: None, marks: crate::overlay::Marks::default() }
+        Self { phase, ready: None, permissions: None, error: None, models: None, pending: None, voice_active: false, voice_state: None, voice_cancelled: false, request_deadline: None, marks: crate::overlay::Marks::default() }
     }
 
     pub fn fail(&mut self, reason: &'static str) {
@@ -46,7 +50,7 @@ impl Status {
     }
 
     pub fn begin(&mut self, request: Request) -> Result<(), &'static str> {
-        if self.phase != Phase::Ready || self.pending.is_some() {
+        if self.phase != Phase::Ready || self.pending.is_some() || self.voice_active {
             return Err("Wait for the current core request to finish.");
         }
         if matches!(&request, Request::Models { .. }) {
@@ -56,6 +60,27 @@ impl Status {
         self.pending = Some(request);
         self.request_deadline = Some(Instant::now() + Duration::from_secs(20));
         Ok(())
+    }
+
+    pub fn begin_voice(&mut self) -> Result<(), &'static str> {
+        if self.phase != Phase::Ready || self.pending.is_some() || self.voice_active {
+            return Err("Wait for the core to be ready.");
+        }
+        self.error = None;
+        self.voice_active = true;
+        self.voice_state = Some(CoreState::Loading);
+        self.voice_cancelled = false;
+        self.marks = crate::overlay::Marks::default();
+        Ok(())
+    }
+
+    pub fn cancel_voice(&mut self) -> bool {
+        if !self.voice_active {
+            return false;
+        }
+        self.voice_cancelled = true;
+        self.marks = crate::overlay::Marks::default();
+        true
     }
 
     pub fn expire(&mut self) {
@@ -114,10 +139,21 @@ impl Status {
                     self.complete(request);
                 }
             }
-            Event::Overlay(overlay) if self.phase == Phase::Ready => self.marks.apply(overlay, Instant::now()),
+            Event::State(activity) if self.voice_active => {
+                self.voice_state = Some(activity.value);
+                if matches!(activity.value, CoreState::Idle | CoreState::Stopped) {
+                    self.voice_active = false;
+                    self.marks = crate::overlay::Marks::default();
+                }
+            }
+            Event::Overlay(overlay) if self.phase == Phase::Ready && !self.voice_cancelled =>
+                self.marks.apply(overlay, Instant::now()),
             Event::Error(failure) if !failure.fatal && self.phase == Phase::Ready => {
                 self.pending = None;
                 self.request_deadline = None;
+                self.voice_active = false;
+                self.voice_cancelled = true;
+                self.marks = crate::overlay::Marks::default();
                 self.error = Some("The core refused or could not finish the request.");
             }
             Event::Error(_) => self.fail("The core reported an error."),

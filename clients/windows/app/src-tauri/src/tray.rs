@@ -18,8 +18,10 @@ pub fn install(app: &App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Open settings", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "Hide settings", true, None::<&str>)?;
     let state = MenuItem::with_id(app, "state", label(Phase::Disconnected), false, None::<&str>)?;
+    let start_voice = MenuItem::with_id(app, "voice", "Voice preview (local)", false, None::<&str>)?;
+    let stop_voice = MenuItem::with_id(app, "stop_voice", "Cancel voice preview", false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Exit Airflow", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &state, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &hide, &state, &start_voice, &stop_voice, &quit])?;
     TrayIconBuilder::with_id("airflow-tray")
         .icon(app.default_window_icon().expect("Airflow application icon").clone())
         .tooltip("Airflow")
@@ -37,6 +39,8 @@ pub fn install(app: &App) -> tauri::Result<()> {
                     let _ = window.hide();
                 }
             }
+            "voice" => { let _ = app.state::<Core>().start_voice(app); }
+            "stop_voice" => { let _ = app.state::<Core>().stop_voice(); }
             "quit" => {
                 app.state::<Core>().closing.store(true, Ordering::Release);
                 app.exit(0);
@@ -53,7 +57,10 @@ pub fn install(app: &App) -> tauri::Result<()> {
             if core.closing.load(Ordering::Acquire) {
                 break;
             }
-            let phase = core.snapshot().map(|status| status.phase).unwrap_or(Phase::Failed);
+            let snapshot = core.snapshot().unwrap_or_else(|_| crate::status::Status::new(Phase::Failed));
+            let phase = snapshot.phase;
+            let _ = start_voice.set_enabled(phase == Phase::Ready && !snapshot.voice_active && snapshot.pending.is_none());
+            let _ = stop_voice.set_enabled(phase == Phase::Ready && snapshot.voice_active);
             if phase != previous {
                 if state.set_text(label(phase)).is_err() {
                     break;

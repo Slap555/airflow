@@ -55,6 +55,8 @@ export interface Permissions {
 
 export interface CoreStatus {
   phase: Phase;
+  voice_active: boolean;
+  voice_state: "loading" | "listening" | "thinking" | "acting" | "idle" | "stopped" | null;
   ready: Ready | null;
   permissions: Permissions | null;
   error: string | null;

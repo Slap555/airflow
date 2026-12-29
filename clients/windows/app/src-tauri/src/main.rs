@@ -11,7 +11,7 @@ use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 
 use connection::Connection;
 use status::{Phase, Status};
-use tauri::{Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 #[derive(Default)]
 struct Core {
@@ -34,6 +34,22 @@ impl Core {
             connection.clear_marks()?;
         }
         Ok(())
+    }
+
+    fn start_voice(&self, app: &AppHandle) -> Result<(), &'static str> {
+        let snapshot = self.snapshot()?;
+        if snapshot.phase != Phase::Ready || snapshot.voice_active || snapshot.pending.is_some() {
+            return Err("Wait for the core to be ready.");
+        }
+        let main = app.get_webview_window("main").ok_or("Settings window unavailable.")?;
+        main.hide().map_err(|_| "Could not hide settings before listening.")?;
+        let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
+        current.as_mut().ok_or("Connect the core first.")?.start_voice()
+    }
+
+    fn stop_voice(&self) -> Result<(), &'static str> {
+        let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
+        current.as_mut().ok_or("Connect the core first.")?.stop_voice()
     }
 
     fn close(&self) -> Result<(), &'static str> {
@@ -113,6 +129,16 @@ async fn models_list(core: State<'_, Core>, vendor: String, consent: bool)
     current.as_mut().ok_or("Connect the core first.")?.models_list(vendor, consent)
 }
 
+#[tauri::command]
+async fn start_voice_preview(app: AppHandle, core: State<'_, Core>) -> Result<(), &'static str> {
+    core.start_voice(&app)
+}
+
+#[tauri::command]
+async fn stop_voice_preview(core: State<'_, Core>) -> Result<(), &'static str> {
+    core.stop_voice()
+}
+
 fn main() {
     overlay::prepare_thread();
     tauri::Builder::default()
@@ -129,7 +155,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             connect_core, core_status, check_permissions, disconnect_core,
-            settings_set, key_set, models_list, overlay::clear_overlay, overlay::overlay_view, overlay::preview_overlay
+            settings_set, key_set, models_list, start_voice_preview, stop_voice_preview, overlay::clear_overlay, overlay::overlay_view, overlay::preview_overlay
         ])
         .build(tauri::generate_context!())
         .expect("initialize Airflow")

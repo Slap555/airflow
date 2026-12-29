@@ -71,7 +71,7 @@ impl Connection {
 
     fn ready(&mut self) -> Result<Ready, &'static str> {
         let snapshot = self.snapshot()?;
-        if snapshot.pending.is_some() {
+        if snapshot.pending.is_some() || snapshot.voice_active {
             return Err("Wait for the current core request to finish.");
         }
         snapshot.ready.ok_or("Wait for the protocol handshake.")
@@ -105,6 +105,19 @@ impl Connection {
         let result = result.and_then(|_| self.send_line(&line));
         line.fill(0);
         result
+    }
+
+    pub fn start_voice(&mut self) -> Result<(), &'static str> {
+        self.status.lock().map_err(|_| UNAVAILABLE)?.begin_voice()?;
+        self.send(Command::Start)
+    }
+
+    pub fn stop_voice(&mut self) -> Result<(), &'static str> {
+        let active = self.status.lock().map_err(|_| UNAVAILABLE)?.cancel_voice();
+        if active {
+            self.send(Command::Stop)?;
+        }
+        Ok(())
     }
 
     pub fn clear_marks(&self) -> Result<(), &'static str> {

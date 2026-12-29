@@ -12,6 +12,8 @@ fn main() {
                 "overlay_view",
                 "preview_overlay",
                 "clear_overlay",
+                "start_voice_preview",
+                "stop_voice_preview",
             ]),
         ),
     )

@@ -72,7 +72,7 @@ const pairs = {
   connectHint: ["Connect to the staged Airflow runtime.", "Conectá el núcleo local de Airflow preparado."],
   waiting: ["Waiting for core response…", "Esperando respuesta del núcleo…"],
   desktopDisabled: ["Desktop control disabled", "Control del escritorio desactivado"],
-  disabledHint: ["Voice, keyboard and mouse remain disabled.", "La voz, el teclado y el ratón siguen desactivados."],
+  disabledHint: ["Only explicit local voice previews; keyboard and mouse remain disabled.", "Solo vistas previas de voz locales y explícitas; el teclado y el ratón siguen desactivados."],
   consent: ["I authorize these cloud or privacy-sensitive changes. When available, cloud features may send voice, text or window pictures to my provider.", "Autorizo estos cambios de nube o privacidad. Cuando estén disponibles, pueden enviar voz, texto o imágenes al proveedor."],
   saved: ["Preferences saved by the core", "Preferencias guardadas por el núcleo"],
   savedOnly: ["Saved only; engine remains disabled.", "Solo se guardan; el motor sigue desactivado."],
@@ -95,6 +95,11 @@ const pairs = {
   overlay: ["Overlay preview", "Vista previa en pantalla"],
   overlayHint: ["Show a local ring and note for eight seconds without desktop input.", "Mostrá un borde y una nota durante ocho segundos sin controlar el escritorio."],
   preview: ["Preview overlay", "Probar anotación"],
+  voicePreview: ["Voice preview", "Vista previa de voz"],
+  voiceHint: ["Switch to the target window after starting. Speak when prompted. Airflow only suggests a control; double Escape or Cancel stops the preview.", "Cambiá a la ventana objetivo al iniciar. Hablá cuando se indique. Airflow solo sugiere un control; doble Escape o Cancelar detiene la vista previa."],
+  startVoice: ["Start local voice preview", "Iniciar vista previa local de voz"],
+  stopVoice: ["Cancel preview", "Cancelar vista previa"],
+  voiceActive: ["Voice preview in progress", "Vista previa de voz en curso"],
   clear: ["Clear", "Borrar"],
 } as const;
 

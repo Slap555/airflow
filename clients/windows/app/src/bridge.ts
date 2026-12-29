@@ -11,6 +11,8 @@ export const core = {
     invoke("key_set", { vendor, value }),
   modelsList: (vendor: string, consent: boolean): Promise<void> =>
     invoke("models_list", { vendor, consent }),
+  startVoicePreview: (): Promise<void> => invoke("start_voice_preview"),
+  stopVoicePreview: (): Promise<void> => invoke("stop_voice_preview"),
   previewOverlay: (): Promise<void> => invoke("preview_overlay"),
   clearOverlay: (): Promise<void> => invoke("clear_overlay"),
   disconnect: (): Promise<void> => invoke("disconnect_core"),

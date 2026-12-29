@@ -4,6 +4,8 @@ import type { CoreStatus } from "./protocol";
 
 const EMPTY: CoreStatus = {
   phase: "disconnected",
+  voice_active: false,
+  voice_state: null,
   ready: null,
   permissions: null,
   error: null,
@@ -65,7 +67,7 @@ export function useCoreSession() {
   }
 
   return {
-    status, busy: busy || status.pending !== null, error, perform,
+    status, busy: busy || status.pending !== null || status.voice_active, error, perform,
     connect: () => perform(core.connect),
     disconnect: () => perform(core.disconnect),
     checkPermissions: () => perform(core.checkPermissions),
