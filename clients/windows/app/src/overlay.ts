@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import "./font.css";
 import "./overlay.css";
 
 type Frame = [number, number, number, number];
@@ -135,4 +136,4 @@ async function poll() {
   }
 }
 
-void document.fonts.ready.then(poll);
+void document.fonts.load("600 13.5px Figtree").then(poll, poll);

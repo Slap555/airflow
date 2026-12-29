@@ -12,8 +12,8 @@
       {
         "label": "main",
         "title": "Airflow",
-        "width": 1000,
-        "height": 740,
+        "width": 1080,
+        "height": 716,
         "minWidth": 680,
         "minHeight": 540,
         "devtools": false,

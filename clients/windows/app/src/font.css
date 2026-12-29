@@ -1,0 +1,7 @@
+@font-face {
+  font-family: Figtree;
+  src: url("../../../macos/Resources/Fonts/Figtree-Variable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+}
