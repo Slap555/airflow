@@ -108,6 +108,77 @@ trained Qwen selector and prefilter packs is still a separate required check.
 The full engine host readiness gate, capture, hotkeys, and installer are not enabled
 in this scaffold. DirectML remains deferred.
 
+### Offline CPU selector benchmark
+
+Run these commands in non-elevated PowerShell at the repository root. The
+`full` group already pins the CPU inference dependencies in `uv.lock`.
+The release index identifies the trained packs, not public base models.
+Only the selector and prefilter are needed (about 603 MB compressed).
+If both verified packs are already in the checkout's `models/`, use that
+folder instead of downloading.
+
+```powershell
+uv sync --locked --group full --python 3.12
+if ($LASTEXITCODE -ne 0) { throw 'Dependency sync failed' }
+$Python = (Resolve-Path .venv/Scripts/python.exe).Path
+$Root = Join-Path $env:LOCALAPPDATA 'Airflow'
+$Models = Join-Path $Root 'models'
+$Archives = Join-Path $Root 'model-archives'
+New-Item -ItemType Directory -Force -Path $Archives | Out-Null
+$Index = Join-Path $Archives 'cpu.release.json'
+$Release = Get-Content data/models.release.json -Raw | ConvertFrom-Json
+$Release.items = @($Release.items | Where-Object { $_.id -in 'models/selector','models/prefilter' })
+[IO.File]::WriteAllText($Index, ($Release | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+foreach ($Pack in $Release.items) {
+    $Folder = Join-Path $Root $Pack.unpack_to
+    if ((Test-Path -LiteralPath $Folder -PathType Container) -and
+        (Get-ChildItem -LiteralPath $Folder -Force | Select-Object -First 1)) { continue }
+    $Archive = Join-Path $Archives (([Uri]$Pack.url).Segments[-1])
+    if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) {
+        Invoke-WebRequest -UseBasicParsing -Uri $Pack.url -OutFile "$Archive.part" -ErrorAction Stop
+        Move-Item -LiteralPath "$Archive.part" -Destination $Archive -ErrorAction Stop
+    }
+}
+& $Python tools/packaging/install_models.py --index $Index --root $Root --archives $Archives
+if ($LASTEXITCODE -ne 0) { throw 'Pack verification or installation failed' }
+```
+
+If an existing archive or pack fails verification, move the invalid files
+aside before retrying; the installer never overwrites a non-empty local pack.
+Set offline flags and measure on eight CPU threads, with the client closed:
+
+```powershell
+$env:AIRFLOW_MODELS = $Models
+$env:AIRFLOW_CLOUD = '0'
+$env:AIRFLOW_MODELS_OFFLINE = '1'
+$env:HF_HUB_OFFLINE = '1'
+$env:TRANSFORMERS_OFFLINE = '1'
+New-Item -ItemType Directory -Force benchmark/out | Out-Null
+& $Python -m benchmark.selector_parity --models $Models --backend cpu --threads 8 --repeats 1 |
+    Out-File -Encoding utf8 benchmark/out/selector-cpu.json
+if ($LASTEXITCODE -ne 0) { throw 'CPU benchmark failed' }
+Get-Content benchmark/out/selector-cpu.json
+```
+
+The benchmark verifies all locked files before loading, uses the existing
+48- and 160-button bilingual synthetic screens, and records 24 decisions
+plus two initial calls. It reports model load and label-priming times,
+p50/p95 decision, first-token and prefilter latency, per-language accuracy
+against expected targets, abstentions and checked action lines. It never
+executes a plan, opens a window, or calls a provider. For exact cross-backend
+action parity, generate a reference on Apple Silicon with the same revision
+and packs:
+
+```sh
+.venv/bin/python -m benchmark.selector_parity --models models --backend mlx --repeats 1 > selector-mlx.json
+```
+
+Then add `--reference selector-mlx.json` to the Windows benchmark command.
+The reference must match the locked files and workload. Without it, the
+reported correctness is fixture agreement, not measured CPU/MLX parity.
+Use separate processes to compare thread counts; the FP32 restored weights
+use more RAM than the compressed packs, especially during loading.
+
 ### Tray lifecycle
 
 Closing the settings window hides it instead of disconnecting the core. Use the
