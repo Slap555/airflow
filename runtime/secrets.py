@@ -36,6 +36,10 @@ def get(name: str, run=subprocess.run, environ=None) -> str | None:
     if env.get(name):
         return env[name]
 
+    if sys.platform == "win32" and run is subprocess.run:
+        from .host.windows import credentials
+        return credentials.get(name)
+
     return _find(SERVICE, name, run) or _find(LEGACY_SERVICE, name, run)
 
 
@@ -51,6 +55,10 @@ def _find(service: str, name: str, run) -> str | None:
 
 def stored(name: str, run=subprocess.run) -> bool:
     """Check item metadata only, without requesting passwords or considering shell variables."""
+    if sys.platform == "win32" and run is subprocess.run:
+        from .host.windows import credentials
+        return credentials.stored(name)
+
     for service in (SERVICE, LEGACY_SERVICE):
         try:
             result = run([SECURITY, "find-generic-password", "-s", service, "-a", name],
@@ -70,6 +78,10 @@ def store(name: str, value: str, run=subprocess.run) -> bool:
 
     A failure gives False and nothing else: the error's text holds the command, and the command holds the key.
     """
+    if sys.platform == "win32" and run is subprocess.run:
+        from .host.windows import credentials
+        return credentials.store(name, value)
+
     try:
         r = run([SECURITY, "add-generic-password", "-U", "-s", SERVICE, "-a", name, "-w", value], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
@@ -91,7 +103,8 @@ def main(argv=None) -> int:
     if not value or not store(args[0], value):
         print("the key was not stored", file=sys.stderr)
         return 1
-    print(f"{args[0]} stored in the keychain (service {SERVICE!r})")
+    location = "Windows Credential Manager" if sys.platform == "win32" else f"the keychain (service {SERVICE!r})"
+    print(f"{args[0]} stored in {location}")
     return 0
 
 

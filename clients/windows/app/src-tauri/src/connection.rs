@@ -4,9 +4,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use airflow_transport::Transport;
-use airflow_wire::{Command, Hello};
+use airflow_wire::{Command, Hello, KeySet, ModelsList, Ready};
+use serde_json::Value;
 
-use crate::status::{Phase, Status};
+use crate::{preferences, status::{Phase, Request, Status}};
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 type SharedStatus = Arc<Mutex<Status>>;
@@ -53,6 +54,7 @@ impl Connection {
             if status.phase == Phase::Connecting && Instant::now() >= self.deadline {
                 status.fail("The core did not answer hello in time.");
             }
+            status.expire();
             status.clone()
         };
 
@@ -64,10 +66,45 @@ impl Connection {
     }
 
     pub fn check_permissions(&mut self) -> Result<(), &'static str> {
-        if self.snapshot()?.phase != Phase::Ready {
-            return Err("Wait for the protocol handshake before checking permissions.");
+        self.request(Request::Permissions, Command::PermissionsCheck.to_line().map_err(|_| UNAVAILABLE)?)
+    }
+
+    fn ready(&mut self) -> Result<Ready, &'static str> {
+        let snapshot = self.snapshot()?;
+        if snapshot.pending.is_some() {
+            return Err("Wait for the current core request to finish.");
         }
-        self.send(Command::PermissionsCheck)
+        snapshot.ready.ok_or("Wait for the protocol handshake.")
+    }
+
+    pub fn settings_set(&mut self, changes: Value, consent: bool) -> Result<(), &'static str> {
+        let ready = self.ready()?;
+        let line = preferences::settings_line(&ready, changes, consent, preferences::offline_override())?;
+        self.request(Request::Settings, line)
+    }
+
+    pub fn key_set(&mut self, vendor: String, value: String) -> Result<(), &'static str> {
+        let ready = self.ready()?;
+        if preferences::vendor(&ready, &vendor)?.key_env.is_none() || !preferences::valid_key(&value) {
+            return Err("Invalid API key or provider.");
+        }
+        let line = Command::KeySet(KeySet { vendor, value }).to_line().map_err(|_| UNAVAILABLE)?;
+        self.request(Request::Key, line)
+    }
+
+    pub fn models_list(&mut self, vendor: String, consent: bool) -> Result<(), &'static str> {
+        let ready = self.ready()?;
+        preferences::allow_models(&ready, &vendor, consent, preferences::offline_override())?;
+        let request = Request::Models { vendor: vendor.clone() };
+        let line = Command::ModelsList(ModelsList { vendor }).to_line().map_err(|_| UNAVAILABLE)?;
+        self.request(request, line)
+    }
+
+    fn request(&mut self, request: Request, mut line: Vec<u8>) -> Result<(), &'static str> {
+        let result = self.status.lock().map_err(|_| UNAVAILABLE)?.begin(request);
+        let result = result.and_then(|_| self.send_line(&line));
+        line.fill(0);
+        result
     }
 
     pub fn shutdown(&mut self) {
@@ -79,8 +116,12 @@ impl Connection {
 
     fn send(&self, command: Command) -> Result<(), &'static str> {
         let line = command.to_line().map_err(|_| "Could not encode the core command.")?;
+        self.send_line(&line)
+    }
+
+    fn send_line(&self, line: &[u8]) -> Result<(), &'static str> {
         let transport = self.transport.as_ref().ok_or(UNAVAILABLE)?;
-        transport.send(&line).map_err(|_| {
+        transport.send(line).map_err(|_| {
             if let Ok(mut status) = self.status.lock() {
                 status.fail("The core stopped accepting commands.");
             }
