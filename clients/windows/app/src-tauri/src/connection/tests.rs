@@ -235,3 +235,42 @@ fn preview_feedback_is_persistent_and_redacts_error_content() {
     status.receive(br#"{"v":1,"type":"state","value":"stopped"}"#);
     assert_eq!(status.voice.reason, Some(Reason::Escape));
 }
+
+#[test]
+fn two_utterances_keep_one_wire_session_until_explicit_stop() {
+    use crate::voice::{Reason, Stage};
+
+    let mut status = Status::new(Phase::Connecting);
+    status.receive(&fixture("ready"));
+    status.begin_voice().unwrap();
+    for _ in 0..2 {
+        status.receive(br#"{"v":1,"type":"state","value":"listening"}"#);
+        assert!(status.voice_active);
+        assert_eq!(status.voice.stage, Stage::Listening);
+        status.receive(br#"{"v":1,"type":"state","value":"thinking"}"#);
+        status.receive(br#"{"v":1,"type":"overlay","op":"ring","frame":[80,80,160,40],"ms":8000}"#);
+        assert_eq!(status.voice.stage, Stage::Success);
+        assert!(status.voice_active);
+    }
+    status.cancel_voice();
+    status.receive(br#"{"v":1,"type":"state","value":"stopped"}"#);
+    assert!(!status.voice_active);
+    assert_eq!(status.voice.reason, Some(Reason::Manual));
+}
+
+#[test]
+fn recoverable_utterance_error_stays_active_and_next_listening_resets_feedback() {
+    use crate::voice::{Reason, Stage};
+
+    let mut status = Status::new(Phase::Connecting);
+    status.receive(&fixture("ready"));
+    status.begin_voice().unwrap();
+    status.receive(br#"{"v":1,"type":"error","message":"private text","reason":"windows_preview_no_target","fatal":false}"#);
+    assert!(status.voice_active);
+    assert_eq!(status.voice.reason, Some(Reason::NoTarget));
+    status.receive(br#"{"v":1,"type":"state","value":"listening"}"#);
+    assert!(status.voice_active);
+    assert_eq!(status.voice.stage, Stage::Listening);
+    assert_eq!(status.voice.reason, None);
+    assert!(!serde_json::to_string(&status).unwrap().contains("private text"));
+}

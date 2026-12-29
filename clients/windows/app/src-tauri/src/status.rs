@@ -170,9 +170,11 @@ impl Status {
                 if !self.voice_cancelled {
                     self.voice.fail(failure.reason.as_deref(), Instant::now());
                 }
-                self.voice_active = false;
-                self.voice_cancelled = true;
                 self.marks = crate::overlay::Marks::default();
+                if self.voice_cancelled || !Reason::retryable(failure.reason.as_deref()) {
+                    self.voice_active = false;
+                    self.voice_cancelled = true;
+                }
             }
             Event::Error(failure) if !failure.fatal && self.phase == Phase::Ready => {
                 self.pending = None;

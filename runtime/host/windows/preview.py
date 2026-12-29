@@ -28,7 +28,10 @@ FOCUS_DELAY_SECONDS = 3
 RESULT_SECONDS = 8
 CHECK_INTERVAL_SECONDS = 0.2
 ACTION_PREVIEW_SECONDS = 0.4
+RETRY_SECONDS = 1
 LANGUAGES = ("en", "es")
+RETRYABLE = frozenset({Reason.NO_SPEECH, Reason.NO_TARGET, Reason.FOCUS_CHANGED,
+                       Reason.UIA_REJECTED, Reason.UIA_FAILED})
 OnEvent = Callable[[str, dict], None]
 
 
@@ -179,8 +182,7 @@ class VoicePreview:
             self._check()
             self._note(wording["focus"], FOCUS_DELAY_SECONDS)
             self.wait(FOCUS_DELAY_SECONDS, self._check)
-            screen = observe(self.host.preview_reader.capture)
-            self._listen(screen, language, wording, watcher)
+            self._cycle(language, wording, watcher)
         except PreviewCancelled:
             pass
         except PreviewFailure as error:
@@ -201,6 +203,18 @@ class VoicePreview:
                 if failure is not None:
                     self._report(failure)
                 self.on_event("state", {"value": "stopped" if escaped else "idle", "failed": failure is not None})
+
+    def _cycle(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
+        while True:
+            self._check()
+            try:
+                screen = observe(self.host.preview_reader.capture)
+                self._listen(screen, language, wording, watcher)
+            except PreviewFailure as error:
+                if error.reason not in RETRYABLE or not watcher.is_healthy:
+                    raise
+                self._report(error.reason)
+                self.wait(RETRY_SECONDS, self._check)
 
     def _require_focus(self, screen: PreviewScreen) -> None:
         self._check()
@@ -243,13 +257,15 @@ class VoicePreview:
             raise PreviewFailure(Reason.NO_TARGET)
 
         frame = observe(lambda: self.host.preview_reader.confirm(screen, target))
+        will_click = observe(self.host.actions.is_enabled)
         with self._lock:
             self._check()
             self.overlay.clear()
             self.overlay.ring(frame, ms=RESULT_SECONDS * 1000)
-            self.overlay.note(wording["suggested"], frame, ms=RESULT_SECONDS * 1000)
+            self.overlay.note(wording["pressing" if will_click else "suggested"], frame,
+                              ms=RESULT_SECONDS * 1000)
 
-        if observe(self.host.actions.is_enabled):
+        if will_click:
             self.wait(ACTION_PREVIEW_SECONDS, lambda: self._require_focus(screen))
             self._require_focus(screen)
             observe(lambda: self.host.actions.click(screen, target, watcher.generation))

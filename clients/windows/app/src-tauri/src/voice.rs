@@ -21,6 +21,14 @@ pub enum Reason {
 }
 
 impl Reason {
+    pub fn retryable(reason: Option<&str>) -> bool {
+        matches!(reason, Some(
+            "windows_preview_no_speech" | "windows_preview_no_target" |
+            "windows_preview_focus_changed" | "windows_preview_uia_rejected" |
+            "windows_preview_uia_failed"
+        ))
+    }
+
     fn from_core(reason: Option<&str>) -> Self {
         match reason {
             Some("windows_preview_uia_rejected") => Self::UiaRejected,
@@ -108,6 +116,9 @@ impl Feedback {
                 self.cancel(Reason::Cancelled, now);
             }
             return true;
+        }
+        if self.stage == Stage::Error && state == CoreState::Listening {
+            self.begin();
         }
         if self.stage == Stage::Cancelled || self.stage == Stage::Error {
             return false;
