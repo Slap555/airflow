@@ -1,0 +1,42 @@
+name: Windows physical DPI gate
+on:
+  push:
+    branches: [ci/windows-p0-dpi-physical]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        input: [default, opt-in]
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c702f488d545a7b45fd19370103848f1203c014e
+      - shell: pwsh
+        name: Build and test native DLL
+        run: |
+          rustc --version
+          cargo --version
+          $Flags = @()
+          if ('${{ matrix.input }}' -eq 'opt-in') { $Flags = @('--features','desktop-input') }
+          cargo build --locked --manifest-path clients/windows/native/Cargo.toml @Flags
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path clients/windows/native/Cargo.toml @Flags
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - shell: pwsh
+        name: Verify DLL ABI and idle observer
+        run: |
+          $env:EXPECT_INPUT = '${{ matrix.input }}'
+          python -S -c "from pathlib import Path; import os; from runtime.host.windows import Bridge, WindowsHost; d = WindowsHost(Bridge(Path('clients/windows/native/target/debug/airflow_native.dll').resolve())).diagnostics; assert d.native_version() == 1; assert d.is_input_enabled_in_dll() == (os.environ['EXPECT_INPUT'] == 'opt-in'); assert d.guard_status().generation is None; print('ABI 1, expected input feature and idle observer verified')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -S tools/scripts/windows_dpi.py --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - shell: pwsh
+        if: matrix.input == 'default'
+        name: Wire fixtures
+        run: cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
