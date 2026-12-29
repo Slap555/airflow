@@ -7,22 +7,27 @@ import sys
 import threading
 from typing import Protocol
 
+from .read_report import ReadFailure, parse_report
+
 NATIVE_LIBRARY_NAME = "airflow_native.dll"
 MAXIMUM_MESSAGE_BYTES = 64 * 1024 * 1024
 STATUS_OK = 0
 DIAGNOSTIC_OPERATIONS = frozenset({
     "system.version", "system.input_enabled", "screen.focused", "screen.tree", "screen.geometry",
-    "screen.probe", "security.foreground",
+    "screen.probe", "screen.inspect", "security.foreground",
     "guard.start", "guard.status", "guard.stop", "guard.stop_owned",
 })
 
+
+SCREEN_READS = frozenset({"screen.focused", "screen.tree", "screen.geometry"})
 
 TEST_INPUT_OPERATIONS = frozenset({"guard.start_test", "input.key", "input.text", "input.mouse"})
 
 
 class NativeCallError(OSError):
-    def __init__(self, status: int) -> None:
+    def __init__(self, status: int, detail: ReadFailure | None = None) -> None:
         self.status = status
+        self.detail = detail
         super().__init__(f"the native Airflow call failed with status {status}")
 
 
@@ -61,9 +66,16 @@ class Bridge:
         ):
             raise PermissionError("the Windows Python bridge permits diagnostics only")
 
+        if operation in SCREEN_READS and not payload:
+            request = encode_request("screen.inspect", {"operation": operation.split(".")[1]})
+            status, answer = self._library().call("screen.inspect", request)
+            report = parse_report(decode_reply(status, answer))
+            if report.failure is not None:
+                raise NativeCallError(1, report.failure)
+            return report.result
+
         request = encode_request(operation, payload)
         status, answer = self._library().call(operation, request)
-
         return decode_reply(status, answer)
 
     def _library(self) -> Library:

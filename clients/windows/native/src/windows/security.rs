@@ -81,12 +81,6 @@ struct ProcessSecurity {
     integrity_rid: u32,
 }
 
-impl ProcessSecurity {
-    fn is_restricted(&self) -> bool {
-        self.elevated || self.ui_access || self.integrity_rid >= HIGH_INTEGRITY_RID
-    }
-}
-
 #[derive(Serialize)]
 pub(super) struct ForegroundSecurity {
     hwnd: usize,
@@ -125,8 +119,8 @@ pub(super) fn read_foreground_security() -> Result<ForegroundSecurity, &'static 
 }
 
 pub(super) fn verify_process(pid: u32) -> Result<(), &'static str> {
-    let caller = read_process_security(unsafe { GetCurrentProcessId() })?;
-    let target = read_process_security(pid)?;
+    let caller = read_process_security(unsafe { GetCurrentProcessId() }).map_err(|_| "caller_token_unknown")?;
+    let target = read_process_security(pid).map_err(|_| "target_token_unknown")?;
     verify_tokens(&caller, &target)
 }
 
@@ -156,11 +150,26 @@ pub(super) fn process_image(pid: u32) -> Result<String, &'static str> {
 }
 
 fn verify_tokens(caller: &ProcessSecurity, target: &ProcessSecurity) -> Result<(), &'static str> {
-    if caller.is_restricted() || target.is_restricted() {
-        return Err("elevated, high integrity or UIAccess process is refused");
+    if caller.elevated {
+        return Err("caller_elevated");
+    }
+    if target.elevated {
+        return Err("target_elevated");
+    }
+    if caller.ui_access {
+        return Err("caller_uiaccess");
+    }
+    if target.ui_access {
+        return Err("target_uiaccess");
+    }
+    if caller.integrity_rid >= HIGH_INTEGRITY_RID {
+        return Err("caller_high_integrity");
+    }
+    if target.integrity_rid >= HIGH_INTEGRITY_RID {
+        return Err("target_high_integrity");
     }
     if target.integrity_rid > caller.integrity_rid {
-        return Err("target integrity exceeds caller");
+        return Err("target_integrity_exceeds_caller");
     }
     Ok(())
 }

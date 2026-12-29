@@ -40,9 +40,10 @@ def test_bridge_sends_the_operation_and_a_compact_json_object() -> None:
 
 
 def test_bridge_decodes_a_native_object_into_a_dictionary() -> None:
-    native = FakeNativeLibrary(bridge.STATUS_OK, b'{"window":"Airflow"}')
+    native = FakeNativeLibrary(bridge.STATUS_OK, b'{"result":{"window":"Airflow"},"failure":null,"warnings":[]}')
 
     assert FakeBridge(native).call("screen.focused", {}) == {"window": "Airflow"}
+    assert native.calls == [("screen.inspect", b'{"operation":"focused"}')]
 
 
 @pytest.mark.parametrize("operation", ["input.key", "input.text", "input.click", "unknown"])
@@ -139,3 +140,18 @@ def test_transport_accepts_a_fake_through_the_protocol() -> None:
     native = FakeNativeLibrary(bridge.STATUS_OK, b'{"value":"ok"}')
 
     assert _is_transport(FakeBridge(native)) == "ok"
+
+
+def test_screen_refusal_preserves_the_atomic_reason_without_exposing_content_in_error_text() -> None:
+    native = FakeNativeLibrary(0, b'{"result":null,"failure":{"stage":"element_password",'
+                               b'"reason":"password_field","hwnd":12,"pid":34,"depth":1,'
+                               b'"node":null,"child_index":null,"hresult":null},"warnings":[]}')
+
+    with pytest.raises(bridge.NativeCallError) as error:
+        FakeBridge(native).call("screen.tree", {})
+
+    assert error.value.detail is not None
+    assert error.value.detail.reason == "password_field"
+    assert error.value.detail.pid == 34
+    assert str(error.value) == "the native Airflow call failed with status 1"
+    assert native.calls == [("screen.inspect", b'{"operation":"tree"}')]

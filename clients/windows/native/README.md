@@ -238,3 +238,50 @@ Focus a Calculator control before the delay expires. The probe prints only
 identities, counts and static native refusal reasons, not UIA names or
 content. A refusal followed by a successful retry is reported as a changed
 foreground, not as a diagnosis of the original failure.
+
+### Read-only UIA architecture and diagnostic matrix
+
+Screen observation uses a separate MTA thread for each serialized operation. COM references
+are released on that thread before it joins. UIA2 connection and transaction timeouts are
+1 second; tree scanning has an 8-second cooperative budget (focus verification has its own
+4-second budget). These are not hard wall-clock deadlines for arbitrary COM calls. The matrix
+script isolates each probe in a subprocess with a 25-second watchdog; the runtime does not
+terminate or detach a COM thread.
+
+The foreground HWND, its native focus HWND and all native parents must belong to the actual
+foreground window. Every UIA PID and nonzero HWND is checked using the existing token policy.
+Virtual elements may come from a different process if the verified raw UIA ancestry reaches
+the foreground HWND root, or a separately verified hosted CoreWindow. No browser or process-name
+allowlist grants access. Unknown password properties, unknown tokens and out-of-window native
+handles are refused. The focused path is mandatory. Read-only observation does not require
+a provider's optional keyboard-focus or enabled flag to agree with the authoritative focused
+element; the native focus, root and focused runtime identity are checked again before return.
+Input keeps the original strict same-process policy.
+
+The tree keeps the verified focus path first, then traverses the raw children within the
+existing depth/node limits. Individual branch failures are recorded and omitted, and optional
+metadata failures produce conservative nonselectable or unnamed nodes. No names, values,
+text patterns or password content are prefetched; the element-only metadata cache is local to
+one call. A changed foreground or a failed security check on the focused path refuses the
+entire snapshot. Limits produce a partial tree, not a larger unbounded request.
+
+`screen.inspect` is an additive ABI 1 operation with a request such as
+`{"operation":"tree"}`. Its reply contains exactly one of `result` or `failure`, plus up to
+32 `warnings`. Failures carry a static stage and reason and, when available, HWND, PID,
+depth, parent/node index, child ordinal and HRESULT. This is the report of the actual read,
+not a later probe; no exception messages or control names are used for errors. Legacy
+`screen.focused`, `screen.tree`, `screen.geometry` and `screen.probe` remain callable.
+Restage the Python client and DLL together.
+
+From non-elevated PowerShell in the repository root:
+
+```powershell
+cargo build --locked --manifest-path clients/windows/native/Cargo.toml
+python.exe tools/scripts/windows_uia_matrix.py --dll clients/windows/native/target/debug/airflow_native.dll
+```
+
+Open Notepad, Calculator, a browser on a nonsensitive page, and Explorer when prompted.
+Keep an ordinary control focused until all three reads finish. The matrix prints only IDs,
+counts, durations and diagnostic codes; it does not move focus, hook the keyboard, record
+audio, or enable input. Windows interactive provider compatibility must be validated on a
+real PC; unit tests use no live desktop.

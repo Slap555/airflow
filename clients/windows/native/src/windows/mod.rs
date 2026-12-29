@@ -3,6 +3,10 @@ mod focus;
 mod guard;
 mod input;
 mod mouse;
+mod observation;
+mod read_error;
+mod read_scope;
+mod read_session;
 mod security;
 mod tree;
 mod uwp;
@@ -20,16 +24,6 @@ struct Probe {
     operation: String,
 }
 
-fn probe(operation: &str) -> Result<Option<&'static str>, &'static str> {
-    let result = match operation {
-        "focused" => focus::read_observed().map(|_| ()),
-        "tree" => tree::read().map(|_| ()),
-        "geometry" => dpi::in_per_monitor_v2(dpi::read_observed).map(|_| ()),
-        _ => return Err("unknown screen probe"),
-    };
-    Ok(result.err())
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Generation {
@@ -45,21 +39,19 @@ struct StartTest {
 
 pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<Vec<u8>, &'static str> {
     match (module, operation) {
-        ("screen", "focused") => {
+        ("screen", "focused" | "geometry" | "tree") => {
             decode::<Empty>(payload)?;
-            encode(&focus::read_observed()?)
+            let inspection = observation::read(operation)?;
+            encode(&inspection.result.ok_or_else(|| inspection.failure.map_or("UIA read failed", |failure| failure.reason))?)
         }
-        ("screen", "geometry") => {
-            decode::<Empty>(payload)?;
-            encode(&dpi::in_per_monitor_v2(dpi::read_observed)?)
-        }
-        ("screen", "tree") => {
-            decode::<Empty>(payload)?;
-            encode(&tree::read()?)
+        ("screen", "inspect") => {
+            let request: Probe = decode(payload)?;
+            encode(&observation::read(&request.operation)?)
         }
         ("screen", "probe") => {
             let request: Probe = decode(payload)?;
-            encode(&probe(&request.operation)?)
+            let inspection = observation::read(&request.operation)?;
+            encode(&inspection.failure.map(|failure| failure.reason))
         }
         ("security", "foreground") => {
             decode::<Empty>(payload)?;

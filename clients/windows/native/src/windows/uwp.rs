@@ -22,7 +22,7 @@ fn is_system_frame(image: &str, system: &str) -> bool {
         .is_some_and(|expected| expected.eq_ignore_ascii_case(image))
 }
 
-fn verify_frame(frame: ForegroundProcess) -> Result<(), &'static str> {
+pub(super) fn verify_frame(frame: ForegroundProcess) -> Result<(), &'static str> {
     let mut directory = [0u16; 32768];
     let length = unsafe { GetSystemDirectoryW(Some(&mut directory)) } as usize;
     if length == 0 || length >= directory.len() {

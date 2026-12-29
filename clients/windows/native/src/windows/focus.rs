@@ -45,7 +45,11 @@ pub(super) struct Foreground {
 pub(super) struct Apartment;
 impl Apartment {
     pub(super) fn enter() -> Result<Self, &'static str> {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() }.map_err(|_| UNVERIFIED)?;
+        Self::enter_checked().map_err(|_| UNVERIFIED)
+    }
+
+    pub(super) fn enter_checked() -> ::windows::core::Result<Self> {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() }?;
         Ok(Self)
     }
 }
@@ -102,24 +106,15 @@ pub(super) fn verify_native_password(hwnd: HWND) -> Result<(), &'static str> {
 }
 
 pub(super) fn automation() -> Result<IUIAutomation, &'static str> {
-    unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.map_err(|_| UNVERIFIED)
+    automation_checked().map_err(|_| UNVERIFIED)
+}
+
+pub(super) fn automation_checked() -> ::windows::core::Result<IUIAutomation> {
+    unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
 }
 
 pub(super) fn read() -> Result<Focused, &'static str> {
     read_with(foreground)
-}
-
-pub(super) fn read_observed() -> Result<Focused, &'static str> {
-    read_with(foreground_observed)
-}
-
-pub(super) fn foreground_observed() -> Result<Foreground, &'static str> {
-    verify_desktop()?;
-    let frame = foreground_process()?;
-    if window_class(frame.hwnd)? == super::uwp::FRAME_CLASS {
-        return super::uwp::resolve(frame);
-    }
-    foreground()
 }
 
 fn read_with(resolve: impl Fn() -> Result<Foreground, &'static str>) -> Result<Focused, &'static str> {

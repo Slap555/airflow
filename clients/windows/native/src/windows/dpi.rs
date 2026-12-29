@@ -49,10 +49,6 @@ pub(super) fn read() -> Result<Geometry, &'static str> {
     read_with(focus::read)
 }
 
-pub(super) fn read_observed() -> Result<Geometry, &'static str> {
-    read_with(focus::read_observed)
-}
-
 fn read_with(read_focus: impl Fn() -> Result<focus::Focused, &'static str>) -> Result<Geometry, &'static str> {
     let target = read_focus()?.target;
     let _apartment = focus::Apartment::enter()?;
@@ -65,6 +61,15 @@ fn read_with(read_focus: impl Fn() -> Result<focus::Focused, &'static str>) -> R
     if !focus_physical.valid() {
         return Err(ERROR);
     }
+    let geometry = from_physical(target.clone(), focus_physical)?;
+    if read_focus()?.target != target {
+        return Err(ERROR);
+    }
+    Ok(geometry)
+}
+
+pub(super) fn from_physical(target: crate::policy::Target, focus_physical: Rect) -> Result<Geometry, &'static str> {
+    if !focus_physical.valid() { return Err(ERROR); }
     let monitor = unsafe { MonitorFromPoint(POINT { x: focus_physical.left, y: focus_physical.top }, MONITOR_DEFAULTTONULL) };
     if monitor.0.is_null() {
         return Err(ERROR);
@@ -79,7 +84,7 @@ fn read_with(read_focus: impl Fn() -> Result<focus::Focused, &'static str>) -> R
     }
     let scale_percent = unsafe { GetScaleFactorForMonitor(monitor) }.map_err(|_| ERROR)?.0;
     let scale_percent = u32::try_from(scale_percent).map_err(|_| ERROR)?;
-    if !(100..=500).contains(&scale_percent) || read_focus()?.target != target {
+    if !(100..=500).contains(&scale_percent) {
         return Err(ERROR);
     }
     Ok(Geometry { target, monitor: monitor.0 as usize, monitor_physical,
