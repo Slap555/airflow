@@ -1,0 +1,112 @@
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+
+use airflow_transport::{RecordSink, RecordSource};
+use airflow_wire::PROTOCOL_VERSION;
+use serde_json::Value;
+
+use super::*;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+struct FakeSink(Sender<Vec<u8>>);
+
+impl RecordSink for FakeSink {
+    fn write_record(&self, line: &[u8]) -> io::Result<()> {
+        self.0.send(line.to_vec()).map_err(io::Error::other)
+    }
+}
+
+struct FakeSource(Receiver<Vec<u8>>);
+
+impl RecordSource for FakeSource {
+    fn read_record(&mut self, _limit: usize) -> io::Result<Option<Vec<u8>>> {
+        Ok(self.0.recv().ok())
+    }
+}
+
+fn fixture(kind: &str) -> Vec<u8> {
+    let fixtures: Value = serde_json::from_str(include_str!(
+        "../../../../../../protocol/fixtures/messages.json"
+    )).unwrap();
+    let record = fixtures["core_to_client"].as_array().unwrap().iter()
+        .find(|record| record["type"] == kind).unwrap();
+    serde_json::to_vec(record).unwrap()
+}
+
+fn wait_for(connection: &mut Connection, predicate: impl Fn(&Status) -> bool) -> Status {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        // Do not reap the fake transport until the source has been closed.
+        let status = connection.status.lock().unwrap().clone();
+        if predicate(&status) {
+            return status;
+        }
+
+        assert!(Instant::now() < deadline, "core state did not change");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn fake_connection() -> (Connection, Receiver<Vec<u8>>, Sender<Vec<u8>>) {
+    let (commands, sent) = mpsc::channel();
+    let (events, received) = mpsc::channel();
+    let connection = Connection::open(|status| {
+        let event_status = Arc::clone(&status);
+        Transport::from_channels(
+            Box::new(FakeSink(commands)), Box::new(FakeSource(received)),
+            move |record| receive(&event_status, &record),
+            move |_| exited(&status),
+        )
+    }).unwrap();
+
+    (connection, sent, events)
+}
+
+#[test]
+fn handshake_and_permission_request_cross_the_real_wire_and_transport() {
+    let (mut connection, sent, events) = fake_connection();
+    let hello = sent.recv_timeout(WAIT).unwrap();
+    assert!(hello.ends_with(b"\n"));
+    let hello: Value = serde_json::from_slice(&hello).unwrap();
+    assert_eq!(hello["type"], "hello");
+    assert_eq!(hello["v"], PROTOCOL_VERSION);
+    assert_eq!(hello["client"], "windows");
+    assert!(connection.check_permissions().is_err());
+
+    events.send(fixture("ready")).unwrap();
+    let ready = wait_for(&mut connection, |status| status.phase == Phase::Ready);
+    assert_eq!(ready.ready.unwrap().core_version, "0.2.0");
+    connection.check_permissions().unwrap();
+    let permissions: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+    assert_eq!(permissions["type"], "permissions_check");
+
+    events.send(fixture("permissions")).unwrap();
+    let ready = wait_for(&mut connection, |status| status.permissions.is_some());
+    assert_eq!(ready.permissions.unwrap().microphone.as_str(), "denied");
+    drop(events);
+    connection.shutdown();
+    let quit: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+    assert_eq!(quit["type"], "quit");
+}
+
+#[test]
+fn unknown_messages_are_skipped_but_invalid_versions_fail_closed() {
+    let mut status = Status::new(Phase::Connecting);
+    status.receive(br#"{"v":1,"type":"future_event"}"#);
+    assert_eq!(status.phase, Phase::Connecting);
+    status.receive(br#"{"v":2,"type":"ready"}"#);
+    assert_eq!(status.phase, Phase::Failed);
+    status.receive(&fixture("ready"));
+    assert!(status.ready.is_none());
+}
+
+#[test]
+fn child_exit_clears_previous_ready_data() {
+    let mut status = Status::new(Phase::Connecting);
+    status.receive(&fixture("ready"));
+    assert_eq!(status.phase, Phase::Ready);
+    status.exited();
+    assert_eq!(status.phase, Phase::Failed);
+    assert!(status.ready.is_none());
+}

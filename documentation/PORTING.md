@@ -353,9 +353,10 @@ High-priority blockers in the current code:
   `runtime/host/speech.py` (AVFoundation), `runtime/host/gemini_socket.py` and
   `runtime/host/websocket.py` (Foundation) and `runtime/background/keys.py: PidBridge`
   (`CGEventPostToPid`, Quartz wheel). The engine above them is portable and tested with fakes.
-- There is no Windows app yet: `clients/windows/` holds the Rust crates for the wire records, the core's
-  transport and the native bridge, and `tools/packaging/windows/` stages its runtime. The app and the disk
-  image that `tools/packaging/` builds are for macOS.
+- The [Windows diagnostic app](../clients/windows/app/README.md) uses the Rust wire and transport
+  crates to connect to the staged core. It reports readiness, preferences, accounts and permissions
+  without enabling desktop execution. The full Windows app and its installer remain unfinished;
+  `tools/packaging/windows/` stages the runtime independently.
 
 1. **Tighten the contract and its security invariants.** Make secure-field state able to express
    "unknown" and fail closed in `Guards` and the executor, keep `Host` typed, and add fake-host

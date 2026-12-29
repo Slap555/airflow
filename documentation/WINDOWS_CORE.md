@@ -75,10 +75,18 @@ schema, and malformed spending and failure fields are rejected.
 
 ## Outstanding readiness gates
 
+The maintainer's physical standard-user Windows validation on `c702f48` passed
+UIA, elevated-process and password refusals, physical double Escape with the
+450 ms limit, opted-in keyboard, and single-monitor pointer tests at 100%,
+125% and 150%. At 125% and 150% both measured cursor positions matched exactly.
+Mixed-DPI and negative-origin multimonitor validation remains pending until a
+second physical monitor is available. This does not enable the engine host.
+See the [Windows diagnostic client](../clients/windows/app/README.md).
+
 - Run Rust tests with the crate's required toolchain and confirm CPU inference against the actual
   packs on Windows 10/11; no model download or hardware execution occurs in the fake tests.
-- Verify the new tree, rejection cases, keyboard and pointer tests on a standard-user Windows
-  10/11 desktop, including mixed-DPI monitors. Implement and verify the remaining full ScreenReader,
+- Verify mixed-DPI multimonitor pointer tests on a standard-user Windows 10/11 desktop.
+  Implement and verify the remaining full ScreenReader,
   Input and takeover hooks using the already declared Rust Windows API dependencies. Do not remove the desktop refusal before
   every guard and native capability passes the [porting gate](PORTING.md).
 - Port speech recognition and other remaining host capabilities. Keep DirectML deferred until
