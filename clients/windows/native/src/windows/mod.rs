@@ -5,6 +5,7 @@ mod input;
 mod mouse;
 mod observation;
 mod read_error;
+mod read_password;
 mod read_scope;
 mod read_session;
 mod security;

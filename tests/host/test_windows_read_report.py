@@ -30,3 +30,20 @@ def test_failure_is_distinct_from_a_partial_success() -> None:
 def test_inspection_rejects_ambiguous_or_malformed_diagnostics(answer: object) -> None:
     with pytest.raises(OSError):
         parse_report(answer)
+
+
+def test_password_failure_exposes_only_numeric_control_and_variant_metadata() -> None:
+    report = parse_report({"result": None, "failure": {**failure(), "control_type": 50004,
+                                                        "variant_type": 13}, "warnings": []})
+    assert report.failure is not None
+    assert report.failure.control_type == 50004
+    assert report.failure.variant_type == 13
+
+
+@pytest.mark.parametrize("metadata", [
+    {"control_type": "Edit"}, {"variant_type": -1}, {"variant_type": 65536},
+    {"variant_type": True}, {"unexpected": "content"},
+])
+def test_password_diagnostic_rejects_malformed_metadata(metadata: dict[str, object]) -> None:
+    with pytest.raises(OSError):
+        parse_report({"result": None, "failure": {**failure(), **metadata}, "warnings": []})

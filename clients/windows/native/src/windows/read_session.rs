@@ -3,15 +3,14 @@ use std::time::{Duration, Instant};
 use ::windows::core::Interface;
 use ::windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, E_NOINTERFACE, HWND, REGDB_E_CLASSNOTREG};
 use ::windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use ::windows::Win32::System::Variant::VT_BOOL;
 use ::windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationCacheRequest, IUIAutomationTreeWalker,
-    TreeScope_Element, UIA_IsPasswordPropertyId, UIA_BoundingRectanglePropertyId,
+    TreeScope_Element, UIA_BoundingRectanglePropertyId,
     UIA_IsEnabledPropertyId, UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId,
 };
 
 use crate::policy::Target;
-use super::{focus, read_scope::{self, Scope}};
+use super::{focus, read_password, read_scope::{self, Scope}};
 use super::read_error::{Failure, Read};
 
 const PROVIDER_TIMEOUT_MS: u32 = 1000;
@@ -118,16 +117,9 @@ impl Session {
         if !hwnd.0.is_null() {
             read_scope::verify_handle(self.scope.frame, hwnd)?;
         }
-        let password = unsafe { element.GetCurrentPropertyValueEx(UIA_IsPasswordPropertyId, true) }
-            .map_err(|error| Failure::com("element_password", error).window(hwnd.0 as usize, pid))?;
-        if password.vt() != VT_BOOL {
-            return Err(Failure::new("element_password", "password_state_unknown").window(hwnd.0 as usize, pid));
-        }
-        match bool::try_from(&password) {
-            Ok(false) => Ok(pid),
-            Ok(true) => Err(Failure::new("element_password", "password_field").window(hwnd.0 as usize, pid)),
-            Err(_) => Err(Failure::new("element_password", "password_state_unknown").window(hwnd.0 as usize, pid)),
-        }
+        read_password::verify(&self.automation, element, hwnd)
+            .map_err(|failure| failure.window(hwnd.0 as usize, pid))?;
+        Ok(pid)
     }
 
     pub fn verify_branch(&self, element: &IUIAutomationElement, root: &IUIAutomationElement) -> Read<()> {

@@ -18,6 +18,8 @@ class ReadFailure:
     node: int | None
     child_index: int | None
     hresult: int | None
+    control_type: int | None = None
+    variant_type: int | None = None
 
 
 @dataclass(frozen=True)
@@ -41,7 +43,11 @@ def _message(value: object) -> str:
 
 def parse_failure(answer: object) -> ReadFailure:
     """Read static guard/provider diagnostics, never arbitrary UIA exception text."""
-    record = parse_record(answer, ("stage", "reason", "hwnd", "pid", "depth", "node", "child_index", "hresult"))
+    fields = ("stage", "reason", "hwnd", "pid", "depth", "node", "child_index", "hresult")
+    optional = ("control_type", "variant_type")
+    if not isinstance(answer, dict):
+        raise OSError(INVALID_REPLY)
+    record = parse_record(answer, fields + tuple(field for field in optional if field in answer))
     return ReadFailure(
         stage=_message(record["stage"]), reason=_message(record["reason"]),
         hwnd=_optional(record["hwnd"], 0, MAXIMUM_UINT64),
@@ -50,6 +56,8 @@ def parse_failure(answer: object) -> ReadFailure:
         node=_optional(record["node"], 0, 2048),
         child_index=_optional(record["child_index"], 0, MAXIMUM_INT32),
         hresult=_optional(record["hresult"], MINIMUM_INT32, MAXIMUM_INT32),
+        control_type=_optional(record.get("control_type"), MINIMUM_INT32, MAXIMUM_INT32),
+        variant_type=_optional(record.get("variant_type"), 0, (1 << 16) - 1),
     )
 
 

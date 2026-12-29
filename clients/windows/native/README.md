@@ -255,9 +255,14 @@ The foreground HWND, its native focus HWND and all native parents must belong to
 foreground window. Every UIA PID and nonzero HWND is checked using the existing token policy.
 Virtual elements may come from a different process if the verified raw UIA ancestry reaches
 the foreground HWND root, or a separately verified hosted CoreWindow. No browser or process-name
-allowlist grants access. Unknown password properties, unknown tokens and out-of-window native
-handles are refused. The focused path is mandatory. Read-only observation does not require
-a provider's optional keyboard-focus or enabled flag to agree with the authoritative focused
+allowlist grants access. Unknown tokens and out-of-window native handles are refused.
+An explicit password flag always refuses a read. An absent or UIA NotSupported password
+property is accepted only for a known non-input control role, with no native text-input
+class and no writable ValuePattern. Unknown, custom or text-input roles and failed
+editability checks remain fail-closed. Neither password values nor ValuePattern values
+are read. Refused password checks include numeric control and VARIANT types when available.
+The focused path is mandatory. Read-only observation does not require a provider's optional
+keyboard-focus or enabled flag to agree with the authoritative focused
 element; the native focus, root and focused runtime identity are checked again before return.
 Input keeps the original strict same-process policy.
 
