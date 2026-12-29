@@ -18,8 +18,8 @@ pub fn install(app: &App) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Open settings", true, None::<&str>)?;
     let hide = MenuItem::with_id(app, "hide", "Hide settings", true, None::<&str>)?;
     let state = MenuItem::with_id(app, "state", label(Phase::Disconnected), false, None::<&str>)?;
-    let start_voice = MenuItem::with_id(app, "voice", "Voice preview (local)", false, None::<&str>)?;
-    let stop_voice = MenuItem::with_id(app, "stop_voice", "Cancel voice preview", false, None::<&str>)?;
+    let start_voice = MenuItem::with_id(app, "voice", "Start local voice", false, None::<&str>)?;
+    let stop_voice = MenuItem::with_id(app, "stop_voice", "Stop voice", false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Exit Airflow", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &hide, &state, &start_voice, &stop_voice, &quit])?;
     TrayIconBuilder::with_id("airflow-tray")

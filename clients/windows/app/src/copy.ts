@@ -96,9 +96,9 @@ const pairs = {
   overlayHint: ["Show a local ring and note for eight seconds without desktop input.", "Mostrá un borde y una nota durante ocho segundos sin controlar el escritorio."],
   preview: ["Preview overlay", "Probar anotación"],
   voicePreview: ["Voice preview", "Vista previa de voz"],
-  voiceHint: ["Switch to the target window after starting. Speak when prompted. Airflow only suggests a control; double Escape or Cancel stops the preview.", "Cambiá a la ventana objetivo al iniciar. Hablá cuando se indique. Airflow solo sugiere un control; doble Escape o Cancelar detiene la vista previa."],
-  startVoice: ["Start local voice preview", "Iniciar vista previa local de voz"],
-  stopVoice: ["Cancel preview", "Cancelar vista previa"],
+  voiceHint: ["Switch to the target window, then speak when prompted. Airflow keeps listening after each command. Clicks require the explicit input flag. Double Escape or Stop ends the session.", "Cambiá a la ventana objetivo y hablá cuando se indique. Airflow sigue escuchando después de cada comando. Los clics requieren la opción explícita de entrada. Doble Escape o Detener finaliza la sesión."],
+  startVoice: ["Start local voice session", "Iniciar sesión local de voz"],
+  stopVoice: ["Stop listening", "Detener escucha"],
   clear: ["Clear", "Borrar"],
 } as const;
 
