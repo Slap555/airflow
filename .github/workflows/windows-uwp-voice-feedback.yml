@@ -1,0 +1,60 @@
+name: Windows UWP and voice feedback gate
+on:
+  push:
+    branches: [ci/windows-uwp-voice-feedback]
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.13.10"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked --python 3.12
+      - run: >-
+          uv run --no-sync python -m pytest -q
+          tests/host/test_windows_feedback.py
+          tests/host/test_windows_preview.py
+          tests/host/test_windows_host.py
+          tests/host/test_windows_bridge.py
+          tests/protocol/test_state_flags_stop.py
+          tests/protocol/test_wire.py
+          tests/protocol/test_wire_privacy.py
+          tests/transcription/test_whisper_cpu.py
+          tests/inference/test_torch_selector.py
+          tests/inference/test_packed_prefilter.py
+          tests/protocol/test_host_contract.py
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: clients/windows/app/package-lock.json
+      - run: rustup update stable
+      - run: rustc --version
+      - run: cargo test --locked --manifest-path clients/windows/native/Cargo.toml
+      - run: cargo build --locked --manifest-path clients/windows/native/Cargo.toml
+      - run: cargo test --locked --manifest-path clients/windows/native/Cargo.toml --features desktop-input
+      - run: cargo build --locked --manifest-path clients/windows/native/Cargo.toml --features desktop-input
+      - run: cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
+      - run: cargo test --locked --manifest-path clients/windows/transport/Cargo.toml
+      - run: npm ci
+        working-directory: clients/windows/app
+      - run: npm run build
+        working-directory: clients/windows/app
+      - run: cargo test --locked --manifest-path clients/windows/app/src-tauri/Cargo.toml --features custom-protocol
+      - run: cargo build --locked --manifest-path clients/windows/app/src-tauri/Cargo.toml --features custom-protocol
