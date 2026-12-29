@@ -68,6 +68,16 @@ $Payload = Join-Path $PWD 'dist/windows-payload'
 python.exe -m tools.packaging.windows.stage --python $ManagedPython --native $Native --out $Payload --verify
 ```
 
+If `uv python find` returns a junction or other reparse-point alias, the staging
+tool intentionally rejects it. Resolve the actual interpreter before staging:
+
+```powershell
+$ManagedPython = (python.exe -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' $ManagedPython).Trim()
+```
+
+If that still points to a junction, use the actual uv-managed CPython 3.12
+installation folder and its `python.exe`; do not bypass the reparse-point checks.
+
 The output folder must be absent or empty. Restage from this revision: the
 settings client uses the Windows credential backend in the updated Python core.
 Use a new output path if an older payload already exists. Then launch with the model tools
