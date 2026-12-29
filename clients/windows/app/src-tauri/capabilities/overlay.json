@@ -1,0 +1,7 @@
+{
+  "identifier": "overlay",
+  "description": "The click-through overlay may read only its renderable marks.",
+  "windows": ["overlay"],
+  "platforms": ["windows"],
+  "permissions": ["allow-overlay-view"]
+}

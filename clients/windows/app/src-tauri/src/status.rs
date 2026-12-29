@@ -28,6 +28,8 @@ pub struct Status {
     pub permissions: Option<Permissions>,
     pub error: Option<&'static str>,
     pub models: Option<Models>,
+    #[serde(skip)]
+    pub marks: crate::overlay::Marks,
     pub pending: Option<Request>,
     #[serde(skip)]
     request_deadline: Option<Instant>,
@@ -35,7 +37,7 @@ pub struct Status {
 
 impl Status {
     pub fn new(phase: Phase) -> Self {
-        Self { phase, ready: None, permissions: None, error: None, models: None, pending: None, request_deadline: None }
+        Self { phase, ready: None, permissions: None, error: None, models: None, pending: None, request_deadline: None, marks: crate::overlay::Marks::default() }
     }
 
     pub fn fail(&mut self, reason: &'static str) {
@@ -112,6 +114,7 @@ impl Status {
                     self.complete(request);
                 }
             }
+            Event::Overlay(overlay) if self.phase == Phase::Ready => self.marks.apply(overlay, Instant::now()),
             Event::Error(failure) if !failure.fatal && self.phase == Phase::Ready => {
                 self.pending = None;
                 self.request_deadline = None;

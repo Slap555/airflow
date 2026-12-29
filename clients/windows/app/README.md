@@ -102,3 +102,16 @@ Closing the settings window hides it instead of disconnecting the core. Use the
 Airflow notification-area icon to reopen or hide settings. The disabled status
 menu item reports the current verified connection phase, even with settings
 hidden. Select **Exit Airflow** to send quit, release the child transport and exit.
+
+### Overlay preview
+
+Select **Preview overlay** in settings, even without connecting a core. A timed
+orange ring and dark note appear on the primary display; **Clear** removes
+both local and protocol marks. The overlay can read only its renderable marks,
+never connection, setting or key commands. The core's ring, draw, note and clear
+events share the same renderer. A primary-monitor physical window is placed
+in Per-Monitor V2 context; logical protocol points are normalized once using
+its actual DPI. Marks outside the primary display are refused until mixed-DPI
+multimonitor validation is complete. Failed click-through style or DPI checks
+hide the overlay. Capture exclusion is requested and checked when available;
+Windows does not guarantee exclusion from every capture API.

@@ -47,6 +47,11 @@ function App() {
         <strong>Desktop control disabled</strong>
         <span>Voice, keyboard and mouse remain disabled. Cloud preferences and model discovery require explicit consent.</span>
       </aside>
+      <section className="panel overlay-preview">
+        <h2>Overlay preview</h2><p>Show a local ring and note for eight seconds without desktop input.</p>
+        <button disabled={busy} onClick={() => void session.perform(core.previewOverlay)}>Preview overlay</button>{" "}
+        <button className="secondary" disabled={busy} onClick={() => void session.perform(core.clearOverlay)}>Clear</button>
+      </section>
       <div className="panels">
         <PreferencePanel ready={status.ready} disabled={busy} onSave={(changes, consent) => void session.perform(() => core.settingsSet(changes, consent))} />
         <PermissionsPanel permissions={status.permissions} onCheck={session.checkPermissions} disabled={!connected || busy} />

@@ -107,6 +107,11 @@ impl Connection {
         result
     }
 
+    pub fn clear_marks(&self) -> Result<(), &'static str> {
+        self.status.lock().map_err(|_| UNAVAILABLE)?.marks = crate::overlay::Marks::default();
+        Ok(())
+    }
+
     pub fn shutdown(&mut self) {
         if self.transport.is_some() {
             let _ = self.send(Command::Quit);
