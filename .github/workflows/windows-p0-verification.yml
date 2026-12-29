@@ -1,0 +1,44 @@
+name: Verify Windows P0 increments
+on:
+  push:
+    branches: [ci/windows-p0-input]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ref: 114d15d296d82c20a177196ec4b7ed2ed52743a0
+            input: false
+          - ref: ea0ec5993a5342a948d30fd1bf9c472c9295a8e7
+            input: true
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          rustc --version
+          python --version
+          cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --manifest-path clients/windows/native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path clients/windows/native/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -S -c "from pathlib import Path; from runtime.host.windows import Bridge, WindowsHost; d=WindowsHost(Bridge(Path('clients/windows/native/target/debug/airflow_native.dll').resolve())).diagnostics; assert d.native_version()==1; assert not d.is_input_enabled_in_dll(); assert d.guard_status().generation is None; print('Default DLL ABI 1; input disabled; observer idle')"
+      - if: matrix.input
+        shell: pwsh
+        run: |
+          cargo build --locked --manifest-path clients/windows/native/Cargo.toml --features desktop-input --target-dir clients/windows/native/target-test-input
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path clients/windows/native/Cargo.toml --features desktop-input --target-dir clients/windows/native/target-test-input
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -S -c "from pathlib import Path; from runtime.host.windows import Bridge, WindowsHost; d=WindowsHost(Bridge(Path('clients/windows/native/target-test-input/debug/airflow_native.dll').resolve())).diagnostics; assert d.native_version()==1; assert d.is_input_enabled_in_dll(); assert d.guard_status().generation is None; print('Explicit test DLL ABI 1; observer idle; no input executed')"
