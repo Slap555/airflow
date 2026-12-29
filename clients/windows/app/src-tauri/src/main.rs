@@ -1,0 +1,83 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod connection;
+mod status;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use connection::Connection;
+use status::{Phase, Status};
+use tauri::{Manager, State};
+
+#[derive(Default)]
+struct Core(Mutex<Option<Connection>>);
+
+impl Core {
+    fn close(&self) -> Result<(), &'static str> {
+        let mut current = self.0.lock().map_err(|_| "Core connection unavailable.")?;
+        if let Some(mut connection) = current.take() {
+            connection.shutdown();
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+async fn connect_core(core: State<'_, Core>) -> Result<Status, &'static str> {
+    let mut current = core.0.lock().map_err(|_| "Core connection unavailable.")?;
+    if current.is_some() {
+        return Err("Disconnect the previous core session first.");
+    }
+
+    let payload = configured_payload()?;
+    let mut connection = Connection::launch(&payload)?;
+    let status = connection.snapshot()?;
+    *current = Some(connection);
+    Ok(status)
+}
+
+fn configured_payload() -> Result<PathBuf, &'static str> {
+    let payload = std::env::var_os("AIRFLOW_WINDOWS_PAYLOAD")
+        .map(PathBuf::from)
+        .ok_or("Set AIRFLOW_WINDOWS_PAYLOAD to the absolute staged payload folder.")?;
+    if !payload.is_absolute() {
+        return Err("AIRFLOW_WINDOWS_PAYLOAD must be an absolute path.");
+    }
+    payload.canonicalize().map_err(|_| "The staged payload folder is unavailable.")
+}
+
+#[tauri::command]
+async fn core_status(core: State<'_, Core>) -> Result<Status, &'static str> {
+    let mut current = core.0.lock().map_err(|_| "Core connection unavailable.")?;
+    match current.as_mut() {
+        Some(connection) => connection.snapshot(),
+        None => Ok(Status::new(Phase::Disconnected)),
+    }
+}
+
+#[tauri::command]
+async fn check_permissions(core: State<'_, Core>) -> Result<(), &'static str> {
+    let mut current = core.0.lock().map_err(|_| "Core connection unavailable.")?;
+    current.as_mut().ok_or("Connect the core first.")?.check_permissions()
+}
+
+#[tauri::command]
+async fn disconnect_core(core: State<'_, Core>) -> Result<(), &'static str> {
+    core.close()
+}
+
+fn main() {
+    tauri::Builder::default()
+        .manage(Core::default())
+        .invoke_handler(tauri::generate_handler![
+            connect_core, core_status, check_permissions, disconnect_core
+        ])
+        .build(tauri::generate_context!())
+        .expect("initialize Airflow")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                let _ = app.state::<Core>().close();
+            }
+        });
+}

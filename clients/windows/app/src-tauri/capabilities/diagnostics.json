@@ -1,0 +1,12 @@
+{
+  "identifier": "diagnostics",
+  "description": "Local main window can connect to the diagnostic core and read its verified status.",
+  "windows": ["main"],
+  "platforms": ["windows"],
+  "permissions": [
+    "allow-connect-core",
+    "allow-core-status",
+    "allow-check-permissions",
+    "allow-disconnect-core"
+  ]
+}
