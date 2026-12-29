@@ -2,6 +2,7 @@ BITS_PER_WORD = 32
 SUPPORTED_BITS = (4, 6, 8)
 DEFAULT_GROUP_SIZE = 64
 WEIGHTS_FILE = "model.safetensors"
+WEIGHT_SUFFIX = ".weight"
 SCALES_SUFFIX = ".scales"
 BIASES_SUFFIX = ".biases"
 ROW_CHUNK = 1024

@@ -157,19 +157,31 @@ def test_a_parameter_without_scales_is_kept_in_float32(tmp_path: Path) -> None:
     assert np.array_equal(loaded["norm.weight"].numpy(), np.ones((4, 4), dtype=np.float32))
 
 
-@pytest.mark.parametrize("words, bits, dimension", [(192, 6, 1024), (192, 8, 768), (256, 8, 1024)])
-def test_the_geometry_of_a_real_model_is_read(tmp_path: Path, words: int, bits: int, dimension: int) -> None:
+@pytest.mark.parametrize(("words", "bits", "dimension", "name", "metadata_base"), [
+    (192, 6, 1024, "model.embed_tokens.weight", "model.embed_tokens"),
+    (192, 8, 768, "encoder.layer.0.attention.self.query.weight", "encoder.layer.0.attention.self.query.weight"),
+    (256, 8, 1024, "embed_tokens.weight", "embed_tokens.weight"),
+])
+def test_the_geometry_of_a_real_model_is_read(tmp_path: Path, words: int, bits: int, dimension: int,
+                                              name: str, metadata_base: str) -> None:
     values = (np.arange(dimension, dtype=np.uint32) % (1 << bits)).reshape(1, dimension)
     groups = dimension // 64
-    weight = FakeWeight(values, bits, 64, np.full((1, groups), 0.5), np.zeros((1, groups)))
-    entries = weight.entries("embed_tokens.weight")
-    assert entries["embed_tokens.weight"].shape == (1, words)
+    weight = FakeWeight(values, bits, 64, np.full((1, groups), 0.5), np.full((1, groups), -0.25))
+    entries = weight.entries(name)
+    scales, biases = entries.pop(name + ".scales"), entries.pop(name + ".biases")
+    entries[metadata_base + ".scales"] = scales
+    entries[metadata_base + ".biases"] = biases
+    assert entries[name].shape == (1, words)
+    ordinary_bias = name.removesuffix(".weight") + ".bias"
+    entries[ordinary_bias] = np.array([2.0], dtype=np.float32)
     write_model(tmp_path, entries)
 
-    restored = weights.load(str(tmp_path), bits)["embed_tokens.weight"]
+    restored = weights.load(str(tmp_path), bits)
 
-    assert restored.shape == (1, dimension)
-    assert np.array_equal(restored.numpy(), values.astype(np.float32) * 0.5)
+    assert set(restored) == {name, ordinary_bias}
+    assert restored[name].shape == (1, dimension)
+    assert np.array_equal(restored[name].numpy(), values.astype(np.float32) * 0.5 - 0.25)
+    assert restored[ordinary_bias].item() == 2.0
 
 
 def test_rows_past_one_chunk_are_all_dequantized(tmp_path: Path) -> None:

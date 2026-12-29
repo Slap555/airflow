@@ -14,9 +14,10 @@ if TYPE_CHECKING:
 def load(folder: str, bits: int, group_size: int = DEFAULT_GROUP_SIZE) -> dict[str, torch.Tensor]:
     """Load the model in `folder` as float32 CPU tensors.
 
-    A weight written in MLX's affine format (a packed uint32 tensor next to its `scales` and
-    `biases`) is dequantized; every other parameter is kept, floating ones in float32. torch and
-    safetensors are imported on the first call.
+    A packed uint32 weight is dequantized using its affine scales and biases. Both the MLX
+    sibling keys (`layer.scales`, `layer.biases`) and the prefilter's weight-suffixed keys
+    (`layer.weight.scales`, `layer.weight.biases`) are supported. Other parameters are kept,
+    floating ones in float32. torch and safetensors are imported on the first call.
 
     Args:
         folder: Folder holding `model.safetensors`.

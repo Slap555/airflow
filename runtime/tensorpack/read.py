@@ -6,6 +6,7 @@ import torch
 
 from . import quantized
 from .limits import BIASES_SUFFIX, DEFAULT_GROUP_SIZE, SCALES_SUFFIX, WEIGHTS_FILE
+from .names import resolve_affine_keys
 from .quantized import Packing, QuantizedWeight
 
 
@@ -39,14 +40,13 @@ def _assemble(raw: dict[str, torch.Tensor], packing: Packing) -> dict[str, torch
 
 
 def _restore(raw: dict[str, torch.Tensor], name: str, packing: Packing) -> torch.Tensor:
+    metadata = resolve_affine_keys(name, raw)
     packed = raw.pop(name)
-    scales = raw.pop(name + SCALES_SUFFIX, None)
-    if scales is None:
+    if metadata is None:
         return _as_float32(packed)
 
-    biases = raw.pop(name + BIASES_SUFFIX, None)
-    if biases is None:
-        raise ValueError(f"{name} has scales but no biases")
+    scale_key, bias_key = metadata
+    scales, biases = raw.pop(scale_key), raw.pop(bias_key)
 
     return quantized.restore_affine(QuantizedWeight(packed, scales, biases), packing)
 
