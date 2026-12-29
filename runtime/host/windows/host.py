@@ -8,6 +8,7 @@ from .bridge import Bridge, Transport
 from .diagnostics import WindowsDiagnostics
 from .guards import WindowsGuards
 from .permissions import WindowsPermissions
+from .preview_screen import PreviewReader
 
 DESKTOP_UNAVAILABLE = (
     "Windows desktop execution is disabled until UI Automation, input and stop guards "
@@ -26,6 +27,7 @@ class WindowsHost:
         self.files = LocalFiles()
         self.guards = WindowsGuards(self.diagnostics)
         self.permissions = WindowsPermissions()
+        self.preview_reader = PreviewReader(self.diagnostics)
 
     def native_version(self) -> int | None:
         """Read the bridge version, not its desktop readiness."""

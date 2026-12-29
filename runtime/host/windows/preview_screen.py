@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from runtime.snapshot import Element, Snapshot
+
+from .diagnostics import WindowsDiagnostics
+from .geometry import Geometry
+from .schema import FocusTarget
+from .tree import ForegroundTree, TreeNode
+
+# UI Automation control-type IDs, mapped to the selector's existing AX vocabulary.
+CONTROL_TYPES = {
+    50000: ("AXButton", "button"),
+    50002: ("AXCheckBox", "checkbox"),
+    50003: ("AXPopUpButton", "popup"),
+    50005: ("AXLink", "link"),
+    50007: ("AXRow", "row"),
+    50011: ("AXMenuItem", "menuitem"),
+    50013: ("AXRadioButton", "radio"),
+    50019: ("AXRadioButton", "tab"),
+    50024: ("AXRow", "row"),
+    50029: ("AXCell", "cell"),
+}
+
+Frame = tuple[float, float, float, float]
+
+
+@dataclass(frozen=True)
+class PreviewScreen:
+    tree: ForegroundTree
+    geometry: Geometry
+    snapshot: Snapshot
+
+
+def _logical_frame(bounds: tuple[int, int, int, int], geometry: Geometry) -> Frame | None:
+    left, top, right, bottom = bounds
+    monitor = geometry.monitor_physical
+    if not (monitor.left <= left < right <= monitor.right and monitor.top <= top < bottom <= monitor.bottom):
+        return None
+
+    scale = geometry.scale_percent / 100
+    return ((left - monitor.left) / scale, (top - monitor.top) / scale,
+            (right - left) / scale, (bottom - top) / scale)
+
+
+def _element(index: int, node: TreeNode, geometry: Geometry) -> Element | None:
+    kind = CONTROL_TYPES.get(node.control_type)
+    if kind is None or not node.name or not node.enabled or node.offscreen or node.bounds_physical is None:
+        return None
+
+    frame = _logical_frame(node.bounds_physical, geometry)
+    if frame is None:
+        return None
+
+    return Element(index + 1, *kind, node.name, frame=list(frame),
+                   focused=node.runtime_id == geometry.target.runtime_id)
+
+
+def project_screen(tree: ForegroundTree, geometry: Geometry) -> PreviewScreen:
+    """Build a local, read-only snapshot on the validated single display."""
+    monitor = geometry.monitor_physical
+    if tree.target != geometry.target or monitor != geometry.virtual_physical or (monitor.left, monitor.top) != (0, 0):
+        raise PermissionError("voice preview requires a stable foreground on one display")
+
+    elements = [element for index, node in enumerate(tree.nodes)
+                if (element := _element(index, node, geometry)) is not None]
+    if not elements:
+        raise PermissionError("no visible named UI Automation controls for voice preview")
+
+    return PreviewScreen(tree, geometry, Snapshot(app={"name": "Windows", "pid": tree.target.pid}, elements=elements))
+
+
+class PreviewReader:
+    def __init__(self, diagnostics: WindowsDiagnostics) -> None:
+        self.diagnostics = diagnostics
+
+    def capture(self) -> PreviewScreen:
+        """Read the redacted tree and geometry, checking the foreground again."""
+        tree = self.diagnostics.read_tree()
+        geometry = self.diagnostics.read_geometry()
+        self.require_focus(tree.target)
+        return project_screen(tree, geometry)
+
+    def require_focus(self, target: FocusTarget) -> None:
+        """Refuse a changed, elevated, password or unreadable foreground."""
+        if self.diagnostics.read_focused().target != target:
+            raise PermissionError("voice preview foreground changed")
+
+    def confirm(self, screen: PreviewScreen, element_id: int) -> Frame:
+        """Re-read the target identity, bounds and DPI before showing the ring."""
+        element = screen.snapshot.get(element_id)
+        if element is None or element.frame is None:
+            raise PermissionError("voice preview target was not shown")
+
+        node = screen.tree.nodes[element_id - 1]
+        current = self.capture()
+        if current.geometry != screen.geometry or node not in current.tree.nodes:
+            raise PermissionError("voice preview target changed")
+
+        return tuple(element.frame)

@@ -1,7 +1,7 @@
 # Windows core: P0 readiness
 
 Windows desktop execution remains unsupported. This increment fixes the Rust wire contract, registers
-a diagnostic Windows host and adds the local CPU selector path. DirectML and CUDA acceleration are
+a diagnostic Windows host and adds the local CPU selector path and explicit read-only voice preview. DirectML and CUDA acceleration are
 deferred to P2. Neither the application nor the desktop automation is ready for release.
 
 ## Environment
@@ -73,6 +73,54 @@ The selector smoke uses a synthetic snapshot and never drives an application. In
 wire crate, shared fixtures are round-tripped, the declared record set is compared to the
 schema, and malformed spending and failure fields are rejected.
 
+## Local voice preview
+
+Windows uses multilingual Whisper base (PyTorch CPU) as a portable fallback for
+the MLX Parakeet speech model. The normal Windows server selects an isolated
+read-only service using the trained Qwen CPU selector and prefilter. The macOS
+service and speech backend are unchanged. No new Python dependencies are needed.
+The speech model is not part of the project's locked model release or installed
+automatically. Install it explicitly before starting the client. It uses local
+safetensors only, with remote code and model fetching disabled at inference.
+
+With the selector and prefilter packs already installed, download the pinned
+upstream Whisper base snapshot once from PowerShell (requires internet):
+
+```powershell
+$Python = (Resolve-Path .venv/Scripts/python.exe).Path
+$env:AIRFLOW_MODELS = Join-Path $env:LOCALAPPDATA 'Airflow\models'
+$env:HF_HUB_OFFLINE = '0'
+& $Python -c "from huggingface_hub import snapshot_download; import sys; print(snapshot_download(repo_id='openai/whisper-base', revision='e37978b90ca9030d5170a5c07aadb050351a65bb', local_dir=sys.argv[1], allow_patterns=['*.json','merges.txt','model.safetensors']))" (Join-Path $env:AIRFLOW_MODELS 'whisper-base')
+if ($LASTEXITCODE -ne 0) { throw 'Whisper download failed' }
+$env:HF_HUB_OFFLINE = '1'
+$env:TRANSFORMERS_OFFLINE = '1'
+$env:AIRFLOW_MODELS_OFFLINE = '1'
+$env:AIRFLOW_CLOUD = '0'
+```
+
+Use a different AIRFLOW_MODELS root if the verified packs reside elsewhere.
+The Windows preview only listens after an explicit Start command from Screen
+or the tray. On first use, load the models, switch to the intended foreground
+window during the three-second prompt and speak one short instruction during
+the six-second capture. Use English or Spanish for fixed-language tests.
+Automatic language selection is limited to these two languages. The default
+microphone must be available to desktop applications in Windows privacy settings.
+Silence, a changed focus, unreadable or unsafe targets, an unavailable stop
+observer, and unsupported plans produce no action. Raw speech and transcript
+are not written to disk or sent to the client or provider. The models remain
+loaded for subsequent previews until disconnect or exit.
+
+The selector sees only named visible enabled controls from the redacted UIA
+tree, and the preview can highlight one checked press target with a ring and
+note. It does not execute the plan, capture screenshots, use providers, or
+grant the full engine host readiness gate. Only a single primary monitor is
+supported. Double Escape retains the physical-only 450 ms stop policy; tray
+cancellation and disconnect also stop the preview. In-flight CPU generation
+may finish before the worker exits, but a cancelled result cannot be presented.
+There is no wake word, hold-to-talk, continuous listening or live conversation
+in this increment. Speech recognition quality, memory use and end-to-end
+latency must still be measured on a physical Windows desktop.
+
 ## Outstanding readiness gates
 
 The maintainer's physical standard-user Windows validation on `c702f48` passed
@@ -83,11 +131,17 @@ Mixed-DPI and negative-origin multimonitor validation remains pending until a
 second physical monitor is available. This does not enable the engine host.
 See the [Windows diagnostic client](../clients/windows/app/README.md).
 
-- Run Rust tests with the crate's required toolchain and confirm CPU inference against the actual
-  packs on Windows 10/11; no model download or hardware execution occurs in the fake tests.
+- The maintainer's offline CPU validation at `a1ac52d` on a Ryzen 7 5700G
+  (eight threads, 16 GB RAM) reported 24/24 correct bilingual fixtures,
+  41/41 loader tests, selector p50 2076.9/2111.0 ms and prefilter p50
+  15.4/16.2 ms for 48/160 controls, with 31.94 s initial load.
+  This is not a measured cross-backend parity result unless an MLX reference
+  is supplied. Validate the new voice path with actual speech and the Rust
+  client's required toolchain; no model download or hardware execution occurs
+  in the fake tests.
 - Verify mixed-DPI multimonitor pointer tests on a standard-user Windows 10/11 desktop.
   Implement and verify the remaining full ScreenReader,
   Input and takeover hooks using the already declared Rust Windows API dependencies. Do not remove the desktop refusal before
   every guard and native capability passes the [porting gate](PORTING.md).
-- Port speech recognition and other remaining host capabilities. Keep DirectML deferred until
-  the CPU path and the native safety gates are verified.
+- Verify the local Whisper fallback and physical voice-to-overlay flow. Port remaining
+  host capabilities separately. Keep DirectML deferred.

@@ -12,6 +12,7 @@ from .historyclear import handle_history_clear
 from .overlaybridge import OverlayBridge
 from .permissionword import permission_word as _permission_word
 from .settingslive import apply_settings, invalidate_after_key_store
+from .service_factory import new_service as _new_service
 from .state_events import StateEvents
 from .transcriptmask import HIDDEN_TEXT, mask_transcript
 from .typed_command import COMMAND_BUSY_MESSAGE as COMMAND_BUSY_MESSAGE
@@ -235,6 +236,8 @@ class Server:
     def _background_now(self) -> str | None:
         if self._presence is not None:
             return self._presence()
+        if sys.platform == "win32":
+            return None
         try:
             from . import target
             return target.current().name if target.is_in_background() else None
@@ -487,11 +490,6 @@ def _languages() -> tuple[str, ...]:
 def _detect_language(text: str) -> str:
     from transcription import langid
     return langid.detect(text)
-
-
-def _new_service(**kwargs: object) -> object:
-    from .service import Service
-    return Service(**kwargs)
 
 
 def main() -> int:
