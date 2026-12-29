@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 from pathlib import Path
 import sys
 import threading
@@ -22,6 +23,7 @@ DIAGNOSTIC_OPERATIONS = frozenset({
 SCREEN_READS = frozenset({"screen.focused", "screen.tree", "screen.geometry"})
 
 TEST_INPUT_OPERATIONS = frozenset({"guard.start_test", "input.key", "input.text", "input.mouse"})
+ACTION_OPERATIONS = frozenset({"input.target_click"})
 
 
 class NativeCallError(OSError):
@@ -51,6 +53,7 @@ class Bridge:
             raise OSError("the native Airflow library path must be absolute")
 
         self._test_input = enable_test_input is True
+        self._actions = os.environ.get("AIRFLOW_ENABLE_SENDINPUT") == "1"
         self._path = path
         self._native: Library | None = None
         self._load_lock = threading.Lock()
@@ -63,6 +66,8 @@ class Bridge:
         """
         if operation not in DIAGNOSTIC_OPERATIONS and not (
             self._test_input and operation in TEST_INPUT_OPERATIONS
+        ) and not (
+            self._actions and operation in ACTION_OPERATIONS
         ):
             raise PermissionError("the Windows Python bridge permits diagnostics only")
 

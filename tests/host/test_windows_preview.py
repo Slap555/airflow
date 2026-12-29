@@ -8,6 +8,7 @@ import pytest
 from runtime import wire
 from runtime.actions import Action
 from runtime.host.windows.geometry import Geometry, Rectangle
+from runtime.host.windows.actions import WindowsActions
 from runtime.host.windows.preview import VoicePreview, select_target
 from runtime.host.windows.preview_audio import MAX_CHUNKS, collect, normalize_chunk
 from runtime.host.windows.preview_screen import PreviewReader, project_screen
@@ -35,6 +36,14 @@ class Diagnostics:
         self.geometry = GEOMETRY
         self.focus = TARGET
         self.refuse = False
+        self.input_enabled = False
+        self.clicks: list[dict[str, object]] = []
+
+    def is_input_enabled_in_dll(self) -> bool:
+        return self.input_enabled
+
+    def click_target(self, payload: dict[str, object]) -> None:
+        self.clicks.append(payload)
 
     def read_tree(self) -> ForegroundTree:
         if self.refuse:
@@ -118,6 +127,7 @@ class Watcher:
         self.stopped = False
         self.escape_detected = False
         self.is_healthy = can_start
+        self.generation = 7 if can_start else None
 
     def start(self) -> bool:
         return self.can_start
@@ -138,6 +148,7 @@ class Host:
     def __init__(self, can_start: bool = True) -> None:
         self.diagnostics = Diagnostics()
         self.preview_reader = PreviewReader(self.diagnostics)
+        self.actions = WindowsActions(self.diagnostics, self.preview_reader)
         self.watcher = Watcher(can_start)
         self.guards = Guards(self.watcher)
 
@@ -193,6 +204,62 @@ def test_voice_to_selector_to_wire_overlay_never_executes_or_leaks_transcript() 
     assert "Press Save" not in str(records + events)
     assert "private window title" not in str(records + events)
     assert events[-1] == ("state", {"value": "idle", "failed": False})
+    assert host.diagnostics.clicks == []
+
+
+def test_opted_in_voice_rechecks_button_after_showing_overlay(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    records, _ = run_preview(host, Selector(host), np.ones(1280, dtype=np.float32))
+
+    assert any(isinstance(record, wire.Overlay) and record.op == "ring" for record in records)
+    assert host.diagnostics.clicks == [{
+        "generation": 7,
+        "focus": {"hwnd": 10, "focus_hwnd": 12, "pid": 13, "runtime_id": [42, 12]},
+        "runtime_id": [42, 15],
+        "bounds_physical": {"left": 400, "top": 500, "right": 600, "bottom": 550},
+    }]
+
+
+def test_opted_in_voice_keeps_preview_when_dll_has_no_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+
+    run_preview(host, Selector(host), np.ones(1280, dtype=np.float32))
+
+    assert host.diagnostics.clicks == []
+
+
+def test_escape_after_overlay_refuses_click(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    records: list[object] = []
+    preview = VoicePreview(host, OverlayBridge(records.append), lambda *_: None,
+                           language="en", load=lambda: (Speech(), Selector(host)),
+                           capture=lambda check: np.ones(1280, dtype=np.float32),
+                           wait=lambda seconds, check: preview.stop() if seconds < 1 else check())
+
+    preview.start()
+    preview._thread.join(2)
+
+    assert any(isinstance(record, wire.Overlay) and record.op == "ring" for record in records)
+    assert host.diagnostics.clicks == []
+
+
+def test_changed_button_before_native_delivery_refuses_click(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    screen = host.preview_reader.capture()
+    host.diagnostics.tree = replace(TREE, nodes=(*TREE.nodes[:2], replace(TREE.nodes[2], name="Moved"),
+                                                 *TREE.nodes[3:]))
+
+    with pytest.raises(PermissionError, match="target changed"):
+        host.actions.click(screen, 3, 7)
+
+    assert host.diagnostics.clicks == []
 
 
 @pytest.mark.parametrize("case", ["changed", "no_speech", "guard"])

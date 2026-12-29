@@ -125,24 +125,22 @@ def test_guard_status_rejects_inconsistent_or_invalid_replies(fields: dict[str, 
         parse_guard(guard_record(**fields))
 
 
-def test_observer_requires_explicit_start_and_disabled_native_input() -> None:
-    transport = DiagnosticTransport({"system.input_enabled": False, "guard.start": 7, "guard.stop": True})
+def test_observer_starts_without_consulting_the_input_build_flag() -> None:
+    transport = DiagnosticTransport({"guard.start": 7, "guard.stop": True})
     diagnostics = WindowsHost(transport).diagnostics
 
     assert diagnostics.start_observer() == 7
     diagnostics.stop_observer()
 
-    assert transport.calls == ["system.input_enabled", "guard.start", "guard.stop"]
+    assert transport.calls == ["guard.start", "guard.stop"]
 
 
-@pytest.mark.parametrize("flag", [True, "false", None, OSError("missing operation")])
-def test_observer_never_starts_if_native_input_is_enabled_or_unknown(flag: object) -> None:
-    transport = DiagnosticTransport({"system.input_enabled": flag})
+def test_observer_starts_in_an_input_build_without_granting_input_permission() -> None:
+    transport = DiagnosticTransport({"system.input_enabled": True, "guard.start": 7})
+    diagnostics = WindowsHost(transport).diagnostics
 
-    with pytest.raises(OSError):
-        WindowsHost(transport).diagnostics.start_observer()
-
-    assert transport.calls == ["system.input_enabled"]
+    assert diagnostics.start_observer() == 7
+    assert transport.calls == ["guard.start"]
 
 
 def test_manual_observer_accepts_only_a_verified_double_escape() -> None:
@@ -174,4 +172,4 @@ def test_manual_observer_cleans_up_even_when_native_start_fails() -> None:
     with pytest.raises(OSError, match="hook unavailable"):
         check_escape(WindowsHost(transport).diagnostics)
 
-    assert transport.calls == ["guard.status", "system.input_enabled", "guard.start", "guard.stop"]
+    assert transport.calls == ["guard.status", "guard.start", "guard.stop"]

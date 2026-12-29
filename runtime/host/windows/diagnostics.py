@@ -47,11 +47,13 @@ class WindowsDiagnostics:
         return parse_guard(self._transport.call("guard.status", {}))
 
     def start_observer(self) -> int:
-        """Explicitly start the listen-only Escape observer in a diagnostic DLL."""
-        if self.is_input_enabled_in_dll():
-            raise PermissionError("the stop diagnostic requires a DLL built without desktop input")
-
+        """Start the generation-owned Escape observer for either DLL build."""
         return parse_integer(self._transport.call("guard.start", {}), 1, MAXIMUM_UINT64)
+
+    def click_target(self, payload: dict[str, object]) -> None:
+        """Ask the native MTA worker to revalidate and click one verified button."""
+        if not parse_boolean(self._transport.call("input.target_click", payload)):
+            raise OSError("the native click was not confirmed")
 
     def stop_observer(self, generation: int | None = None) -> None:
         """Release the observer and join its thread before unloading the DLL."""

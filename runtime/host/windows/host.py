@@ -4,6 +4,7 @@ from typing import NoReturn
 
 from ..base import Apps, Audio, Browser, Clipboard, Input, Pixels, ScreenReader, Secrets, Voice
 from ..files import LocalFiles
+from .actions import WindowsActions
 from .bridge import Bridge, Transport
 from .diagnostics import WindowsDiagnostics
 from .guards import WindowsGuards
@@ -28,6 +29,7 @@ class WindowsHost:
         self.guards = WindowsGuards(self.diagnostics)
         self.permissions = WindowsPermissions()
         self.preview_reader = PreviewReader(self.diagnostics)
+        self.actions = WindowsActions(self.diagnostics, self.preview_reader)
 
     def native_version(self) -> int | None:
         """Read the bridge version, not its desktop readiness."""

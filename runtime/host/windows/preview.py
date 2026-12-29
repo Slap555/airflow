@@ -19,6 +19,7 @@ from runtime.stopflag import StopFlag
 from transcription.langid import detect
 
 from .feedback import PreviewFailure, Reason, explain_microphone, model_step, observe
+from .escape import NativeEscapeWatcher
 from .host import WindowsHost
 from .preview_audio import record
 from .preview_screen import PreviewScreen
@@ -26,6 +27,7 @@ from .preview_screen import PreviewScreen
 FOCUS_DELAY_SECONDS = 3
 RESULT_SECONDS = 8
 CHECK_INTERVAL_SECONDS = 0.2
+ACTION_PREVIEW_SECONDS = 0.4
 LANGUAGES = ("en", "es")
 OnEvent = Callable[[str, dict], None]
 
@@ -178,7 +180,7 @@ class VoicePreview:
             self._note(wording["focus"], FOCUS_DELAY_SECONDS)
             self.wait(FOCUS_DELAY_SECONDS, self._check)
             screen = observe(self.host.preview_reader.capture)
-            self._listen(screen, language, wording)
+            self._listen(screen, language, wording, watcher)
         except PreviewCancelled:
             pass
         except PreviewFailure as error:
@@ -204,7 +206,8 @@ class VoicePreview:
         self._check()
         observe(lambda: self.host.preview_reader.require_focus(screen.tree.target))
 
-    def _listen(self, screen: PreviewScreen, language: str, wording: dict[str, str]) -> None:
+    def _listen(self, screen: PreviewScreen, language: str, wording: dict[str, str],
+                watcher: NativeEscapeWatcher) -> None:
         speech, selector = self._models
         self.on_event("state", {"value": "listening"})
         self._note(wording["listening"], 7)
@@ -232,9 +235,10 @@ class VoicePreview:
         self._require_focus(screen)
         actions = model_step(lambda: list(selector.plan(code, text, screen.snapshot, [])), Reason.SELECTOR)
         self._require_focus(screen)
-        self._show_target(screen, select_target(actions), wording)
+        self._show_target(screen, select_target(actions), wording, watcher)
 
-    def _show_target(self, screen: PreviewScreen, target: int | None, wording: dict[str, str]) -> None:
+    def _show_target(self, screen: PreviewScreen, target: int | None, wording: dict[str, str],
+                     watcher: NativeEscapeWatcher) -> None:
         if target is None:
             raise PreviewFailure(Reason.NO_TARGET)
 
@@ -244,5 +248,11 @@ class VoicePreview:
             self.overlay.clear()
             self.overlay.ring(frame, ms=RESULT_SECONDS * 1000)
             self.overlay.note(wording["suggested"], frame, ms=RESULT_SECONDS * 1000)
+
+        if observe(self.host.actions.is_enabled):
+            self.wait(ACTION_PREVIEW_SECONDS, lambda: self._require_focus(screen))
+            self._require_focus(screen)
+            observe(lambda: self.host.actions.click(screen, target, watcher.generation))
+            return
 
         self.wait(RESULT_SECONDS, lambda: self._require_focus(screen))

@@ -30,6 +30,10 @@ class NativeEscapeWatcher:
     def is_healthy(self) -> bool:
         return self._healthy and not self._exit.is_set()
 
+    @property
+    def generation(self) -> int | None:
+        return self._generation if self.is_healthy else None
+
     def _lose(self) -> None:
         self._healthy = False
         getattr(self._stop, "lose_guard", self._stop.set)()
