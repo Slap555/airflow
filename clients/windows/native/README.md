@@ -153,10 +153,37 @@ py -3.12 tools/scripts/windows_input.py --dll $Test --enable-input-test --mode m
 ```
 
 Use a blank unsaved document; verify the exact text only in the explicit test.
-The stale-focus and Escape tests must not insert text. The mouse test is limited
-to moving and clicking within the focused document. Repeat with different monitor
-scales, including one to the left of the primary display. The test reports
-native acceptance, not independent proof of an application effect.
+The stale-focus and Escape tests must not insert text. Press and release Escape
+twice comfortably within 450 ms; a longer interval is correctly rejected. The
+ordinary mouse test reports native acceptance, not independent proof of movement.
+
+### Physical DPI validation
+
+Use Windows Display settings to select 125%, then 150% scaling. For each run,
+put the blank Notepad document entirely inside the selected monitor. Do not move
+the mouse after the countdown. These tests require the explicit input flag and
+an independently measured physical cursor position via GetPhysicalCursorPos.
+
+```powershell
+python.exe tools/scripts/windows_dpi.py --dll $Test --enable-input-test --expect-scale 125 --monitor primary
+python.exe tools/scripts/windows_dpi.py --dll $Test --enable-input-test --expect-scale 150 --monitor primary
+```
+
+For mixed-DPI verification, use two physical monitors with different scales.
+Move Notepad to the second monitor, then run the matching scale (150% shown).
+If Windows positions the second monitor to the left or above the primary,
+use the stronger negative-origin check instead:
+
+```powershell
+python.exe tools/scripts/windows_dpi.py --dll $Test --enable-input-test --expect-scale 150 --monitor secondary
+python.exe tools/scripts/windows_dpi.py --dll $Test --enable-input-test --expect-scale 150 --monitor negative-origin
+```
+
+Each run refuses mismatched scale/placement, prints monitor and virtual desktop
+rectangles, and measures two distinct physical cursor positions after guarded move
+and left click. The tolerance is one physical pixel; a larger mismatch fails.
+The test verifies cursor position and native click acceptance, not arbitrary
+application effects. A single-monitor system cannot pass the secondary check.
 
 For a password-control refusal, open a **second** non-elevated PowerShell
 and run `powershell -NoProfile -STA -File tools/scripts/windows_password_fixture.ps1`.
@@ -174,7 +201,14 @@ elevated window while the test process stays non-elevated:
 py -3.12 tools/scripts/windows_input.py --dll $Default --mode elevated
 ```
 
-If no elevated window is available, leave that test unverified. Unknown tokens
-also refuse any access but are not proof of an elevation-specific rejection.
+Use the ordinary (non-elevated, medium-integrity) Python process for the test.
+Focus a separately elevated window, such as an elevated PowerShell that the
+operator opened and approved, without running commands in that window. The script
+reports caller and target token metadata and requires a verified elevated,
+high-integrity target, a negative token check and refusal of all three native
+focus, tree and geometry reads. It does not send keyboard or mouse input to
+the elevated window. If token metadata cannot be read or no elevated window
+is available, the live elevation-specific test is inconclusive, not a pass.
+
 These are manual checks, not CI tests. No controlled delivery goes through
 WindowsHost; its engine capabilities remain gated.

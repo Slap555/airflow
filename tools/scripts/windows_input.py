@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -12,9 +13,11 @@ sys.path.insert(0, str(ROOT))
 
 from runtime.host.windows import Bridge, WindowsHost
 from runtime.host.windows.diagnostics import WindowsDiagnostics
+from runtime.host.windows.schema import ForegroundSecurity, HIGH_INTEGRITY_RID
 from runtime.host.windows.testinput import ControlledInput
 
 DELAY = 7
+MEDIUM_INTEGRITY_RID = 0x2000
 TEST_TEXT = "Airflow P0 keyboard test"
 
 
@@ -23,7 +26,7 @@ def focus_prompt(instruction: str) -> None:
     time.sleep(DELAY)
 
 
-def require_refusal(call, label: str) -> None:
+def require_refusal(call: Callable[[], object], label: str) -> None:
     """Require an exception, not just a false or empty reply."""
     try:
         call()
@@ -33,20 +36,41 @@ def require_refusal(call, label: str) -> None:
     raise OSError(f"FAIL: {label} was accepted")
 
 
-def verify_read_refusal(diagnostics: WindowsDiagnostics, mode: str) -> None:
-    focus_prompt("Focus the dummy password box" if mode == "password" else
-                 "Focus an already elevated application; do not elevate this script")
+def verify_elevated_security(security: ForegroundSecurity) -> None:
+    """Require positive token evidence of an ordinary caller and elevated foreground target."""
+    if security.caller.is_restricted() or not MEDIUM_INTEGRITY_RID <= security.caller.integrity_rid < HIGH_INTEGRITY_RID:
+        raise PermissionError("the elevation diagnostic requires a non-elevated medium-integrity caller")
+    if security.passes_token_check or not security.target.elevated or security.target.integrity_rid < HIGH_INTEGRITY_RID:
+        raise OSError("elevation rejection test is inconclusive: target is not verified elevated and high integrity")
+
+
+def check_read_refusal(diagnostics: WindowsDiagnostics, mode: str) -> None:
+    """Verify the same known security target before and after read-only refusals."""
     security = diagnostics.read_security()
     if security.caller.is_restricted():
         raise PermissionError("the diagnostic must not run elevated")
+
     if mode == "password" and not security.passes_token_check:
         raise OSError("password rejection test is inconclusive: token check failed")
-    if mode == "elevated" and (security.passes_token_check or not security.target.is_restricted()):
-        raise OSError("elevation rejection test is inconclusive: target is not restricted")
+
+    if mode == "elevated":
+        print("Token security:", json.dumps(asdict(security)), flush=True)
+        verify_elevated_security(security)
+
     require_refusal(diagnostics.read_focused, f"{mode} focus read")
     require_refusal(diagnostics.read_tree, f"{mode} tree read")
+    if mode == "elevated":
+        require_refusal(diagnostics.read_geometry, "elevated geometry read")
+
     if diagnostics.read_security() != security:
         raise OSError("foreground changed during rejection test")
+
+
+def verify_read_refusal(diagnostics: WindowsDiagnostics, mode: str) -> None:
+    """Prompt for the manually selected target, then verify read-only refusal."""
+    focus_prompt("Focus the dummy password box" if mode == "password" else
+                 "Focus an already elevated application; do not elevate this script")
+    check_read_refusal(diagnostics, mode)
 
 
 def read_notepad(diagnostics: WindowsDiagnostics):
