@@ -49,6 +49,13 @@ keeps engine guards unhealthy and keep secure input active. Other unsupported de
 access. `runtime.axtree.make_reader` refuses before constructing a Mac reader on Windows. These
 deliberate refusals are temporary readiness gates, not a mock implementation or permission grants.
 
+The stop gesture uses the same 450 ms maximum interval between distinct Escape presses as
+macOS (`runtime/stop.py`, `runtime/host/mac.py`). The boundary is inclusive; a longer
+interval must not stop the observer. Keep this shared timing policy until a deliberate
+cross-platform decision changes it, and continue to exclude injected events and auto-repeat.
+A live test must demonstrate an accepted double Escape and a subsequent input refusal before
+the stop readiness gate can pass.
+
 See [the native bridge diagnostic](../clients/windows/native/README.md#manual-python-diagnostic-windows-1011)
 for the manual non-elevated focus and physical double Escape check.
 
