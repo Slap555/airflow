@@ -1,21 +1,40 @@
+mod dpi;
 mod focus;
 mod guard;
 mod input;
+mod mouse;
 mod security;
 mod tree;
 
 use serde::Deserialize;
-use crate::{decode, encode, policy::{Batch, KeyRequest, TextRequest, text_batches}};
+use crate::{decode, encode, policy::{Batch, KeyRequest, TextRequest, Target, text_batches}};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Generation {
+    generation: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StartTest {
+    enable_input: bool,
+    target: Target,
+}
 
 pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<Vec<u8>, &'static str> {
     match (module, operation) {
         ("screen", "focused") => {
             decode::<Empty>(payload)?;
             encode(&focus::read()?)
+        }
+        ("screen", "geometry") => {
+            decode::<Empty>(payload)?;
+            encode(&dpi::in_per_monitor_v2(dpi::read)?)
         }
         ("screen", "tree") => {
             decode::<Empty>(payload)?;
@@ -29,13 +48,26 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
             decode::<Empty>(payload)?;
             encode(&guard::start()?)
         }
+        ("guard", "start_test") => {
+            let request: StartTest = decode(payload)?;
+            encode(&guard::start_test(request.target, request.enable_input)?)
+        }
         ("guard", "status") => {
             decode::<Empty>(payload)?;
             encode(&guard::status()?)
         }
+        ("guard", "stop_owned") => {
+            let request: Generation = decode(payload)?;
+            guard::stop_owned(request.generation)?;
+            encode(&true)
+        }
         ("guard", "stop") => {
             decode::<Empty>(payload)?;
             guard::stop()?;
+            encode(&true)
+        }
+        ("input", "mouse") => {
+            mouse::send(decode(payload)?)?;
             encode(&true)
         }
         ("input", "key") => {
@@ -77,6 +109,19 @@ mod tests {
         let request = br#"{"generation":1,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]},"text":"hello"}"#;
         assert_eq!(dispatch("input", "text", request), Err("native desktop input is disabled"));
         assert_eq!(crate::dispatch("system.input_enabled", b"{}"), Ok(b"false".to_vec()));
+    }
+
+    #[test]
+    fn explicit_false_test_flag_refuses_before_desktop_access() {
+        let request = br#"{"enable_input":false,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]}}"#;
+        assert_eq!(dispatch("guard", "start_test", request), Err("native desktop input is disabled"));
+    }
+
+    #[cfg(not(feature = "desktop-input"))]
+    #[test]
+    fn explicit_true_test_flag_cannot_enable_default_dll() {
+        let request = br#"{"enable_input":true,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]}}"#;
+        assert_eq!(dispatch("guard", "start_test", request), Err("native desktop input is disabled"));
     }
 
     #[test]

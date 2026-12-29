@@ -41,10 +41,11 @@ float32, so it needs substantially more RAM than the on-disk packed weights.
 `runtime.host._make("win32")` creates a `WindowsHost`. Its local file adapter and
 `native_version()` diagnostic are usable; its native DLL path is absolute and interpreter-relative.
 The default bridge can report verified focus metadata, foreground and caller token
-security, and the explicit stop observer's generation and status via
-`WindowsHost.diagnostics`. Native input is disabled by default and the Python bridge refuses
-every input operation. Screen and input capabilities still raise permission errors; engine guards
-report unhealthy and keep secure input active. Other unsupported desktop capabilities also refuse
+security, a bounded redacted UIA tree and monitor geometry, and the separate stop observer via
+`WindowsHost.diagnostics`. Native input is disabled by default and the default Python bridge refuses
+every input operation. An explicitly built and explicitly armed Notepad-only test session is
+available for supervised keyboard and limited pointer checks. Screen and input capabilities still raise permission errors; the native Escape watcher is integrated but the missing takeover guard
+keeps engine guards unhealthy and keep secure input active. Other unsupported desktop capabilities also refuse
 access. `runtime.axtree.make_reader` refuses before constructing a Mac reader on Windows. These
 deliberate refusals are temporary readiness gates, not a mock implementation or permission grants.
 
@@ -69,9 +70,9 @@ schema, and malformed spending and failure fields are rejected.
 
 - Run Rust tests with the crate's required toolchain and confirm CPU inference against the actual
   packs on Windows 10/11; no model download or hardware execution occurs in the fake tests.
-- Verify the native focus and double Escape diagnostic on a standard-user Windows 10/11 desktop,
-  and implement and verify complete UIA, DPI conversion, targeted input and takeover hooks using
-  the already declared Rust Windows API dependencies. Do not remove the desktop refusal before
+- Verify the new tree, rejection cases, keyboard and pointer tests on a standard-user Windows
+  10/11 desktop, including mixed-DPI monitors. Implement and verify the remaining full ScreenReader,
+  Input and takeover hooks using the already declared Rust Windows API dependencies. Do not remove the desktop refusal before
   every guard and native capability passes the [porting gate](PORTING.md).
 - Port speech recognition and other remaining host capabilities. Keep DirectML deferred until
   the CPU path and the native safety gates are verified.

@@ -11,25 +11,33 @@ use ::windows::Win32::UI::Input::KeyboardAndMouse::{
 use crate::policy::{Batch, Key, Target, deliver};
 use super::{focus, guard};
 
-static DELIVERY: Mutex<()> = Mutex::new(());
+pub(super) static DELIVERY: Mutex<()> = Mutex::new(());
 
 pub(super) fn send(target: &Target, generation: u64, batches: &[Batch]) -> Result<(), &'static str> {
     if !cfg!(feature = "desktop-input") {
         return Err("native desktop input is disabled");
     }
-    let session = guard::session(generation)?;
+    let session = guard::session(generation, target)?;
     let _delivery = DELIVERY.lock().map_err(|_| "keyboard delivery unavailable")?;
     let result = deliver(target, batches, || session.armed(),
         || focus::read().map(|focused| focused.target),
         |batch| {
             require_released_modifiers()?;
             focus::verify_window(target)?;
+            if let Batch::Key(key) = batch
+                && unsafe { GetAsyncKeyState(i32::from(virtual_key(key).0.0)) } < 0
+            {
+                return Err("keyboard key is already held");
+            }
             let events = events(batch);
             if !session.armed() {
                 return Err("stop guard is not armed");
             }
             let count = unsafe { SendInput(&events, size_of::<INPUT>() as i32) };
             if count as usize != events.len() {
+                if let Some(release) = partial_release(&events, count as usize) {
+                    let _ = unsafe { SendInput(&[release], size_of::<INPUT>() as i32) };
+                }
                 return Err("keyboard input rejected or partial");
             }
             Ok(())
@@ -45,13 +53,22 @@ pub(super) fn drain() -> Result<(), &'static str> {
     Ok(())
 }
 
-fn require_released_modifiers() -> Result<(), &'static str> {
+pub(super) fn require_released_modifiers() -> Result<(), &'static str> {
     for key in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN] {
         if unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0 {
             return Err("keyboard modifier is held");
         }
     }
     Ok(())
+}
+
+fn partial_release(events: &[INPUT], accepted: usize) -> Option<INPUT> {
+    // Only finish an already accepted down event, never replay a rejected action.
+    if accepted % 2 == 1 {
+        events.get(accepted).copied()
+    } else {
+        None
+    }
 }
 
 fn events(batch: Batch) -> Vec<INPUT> {
@@ -98,6 +115,17 @@ fn keyboard(key: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_partial_key_pair_only_releases_an_accepted_down_event() {
+        let events = events(Batch::Unicode('😀'));
+        assert!(partial_release(&events, 0).is_none());
+        assert!(partial_release(&events, 2).is_none());
+        assert!(partial_release(&events, 4).is_none());
+        let release = partial_release(&events, 3).unwrap();
+        assert_eq!(unsafe { release.Anonymous.ki }.dwFlags, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+        assert_eq!(unsafe { release.Anonymous.ki }.wScan, 0xde00);
+    }
 
     #[test]
     fn sends_paired_key_events_and_complete_surrogate_pairs() {

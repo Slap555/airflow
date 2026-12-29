@@ -11,6 +11,11 @@ prefix before the rejection. Never retry a failed delivery automatically.
 | `system.version` | `{}` | `1` |
 | `system.input_enabled` | `{}` | `false` in a default build |
 | `screen.focused` | `{}` | `{"target":{"hwnd":1,"focus_hwnd":2,"pid":3,"runtime_id":[4,5]},"control_type":50004}` (example identities only) |
+| `screen.tree` | `{}` | Verified foreground tree with physical bounds, parent indices, runtime IDs, safe labels and redacted branch count |
+| `screen.geometry` | `{}` | Focus target, physical monitor, virtual desktop and focus rectangles, monitor scale percent |
+| `guard.start_test` | `{"enable_input":true,"target":{...}}` | Generation bound to verified Notepad edit/document focus; off in default DLL |
+| `guard.stop_owned` | `{"generation":1}` | `true` after releasing precisely that generation |
+| `input.mouse` (disabled by default) | `{"generation":1,"geometry":{...},"x":10,"y":20,"action":"move"}` | `true` for move or `left_click` |
 | `security.foreground` | `{}` | Foreground HWND, caller and target PID, elevation, UIAccess, integrity RID, and `passes_token_check` |
 | `guard.start` | `{}` | A positive generation number |
 | `guard.status` | `{}` | `{"generation":null,"installed":false,"heartbeat_recent":false,"stopped":true,"escape_detected":false,"armed":false}` when idle |
@@ -26,7 +31,7 @@ act. If token information is unavailable, the operation refuses to report it.
 The token check is the same one used by the guarded native read.
 
 The gated input code requires the exact target from a successful fresh
-`screen.focused` read, and the generation from an explicitly started guard. Target identity
+`screen.focused` read, and the generation from an explicitly started Notepad-only test guard. The read-only observer never arms input. Target identity
 includes the foreground and native focused HWNDs, PID and UIA runtime ID.
 The read returns metadata only: no UIA name, value, text or credential contents.
 Control type is the native UIA control type ID, not a normalized engine role.
@@ -42,10 +47,21 @@ Control type is the native UIA control type ID, not a normalized engine role.
   stale or cross-process UIA data is rejected instead of guessing.
 - The keyboard supports only enter, tab, backspace, delete, left, right, up, down,
   home, end, space, and Unicode text (1 to 256 scalars, no control characters).
-  No raw virtual keys, modifier combinations, pointer or background input.
+  No raw virtual keys, modifier combinations or background input.
   Each scalar or key is emitted as a bounded batch of down/up events only
   after rereading the target. Held modifiers, target changes, stop and partial
   SendInput delivery reject the remainder and latch the session.
+- The tree walks foreground raw UIA children, omits protected or cross-process
+  subtrees, never reads Value/Text patterns or editable/document/text names, and
+  refuses incomplete results due to depth/node caps or changed focus. Labels from
+  other controls may contain personal data; diagnostics are local and the script
+  prints counts rather than names.
+- Pointer tests use Per-Monitor V2 on the calling thread, restored afterward.
+  Coordinates are logical offsets from the explicit physical monitor origin,
+  not global DIPs. The exact monitor, virtual desktop, scaling, focused control
+  bounds and UIA hit are rechecked. Only move and left click within the exact
+  focused control are allowed; cross-monitor controls, drag and scrolling are
+  excluded from this increment.
 - A low-level keyboard hook on its own message-pump thread observes two
   distinct physical Escape presses within 450 ms. It ignores injected events
   and auto-repeat, forwards all events, and latches stop permanently for that
@@ -115,3 +131,50 @@ An inaccessible, unsupported or changed focus is a legitimate diagnostic
 refusal. Try a simple ordinary control rather than relaxing the safety
 checks. No tests install a live hook or drive the desktop, and the manual
 script cannot enable native input or emit any synthetic events.
+
+## Controlled Notepad tests (manual, standard user)
+
+Keep the default DLL separate from the explicit test DLL:
+
+```powershell
+$Native = 'clients/windows/native/Cargo.toml'
+cargo build --locked --manifest-path $Native
+cargo test --locked --manifest-path $Native
+cargo build --locked --manifest-path $Native --features desktop-input --target-dir clients/windows/native/target-test-input
+cargo test --locked --manifest-path $Native --features desktop-input --target-dir clients/windows/native/target-test-input
+$Default = '.\clients\windows\native\target\debug\airflow_native.dll'
+$Test = '.\clients\windows\native\target-test-input\debug\airflow_native.dll'
+py -3.12 tools/scripts/windows_input.py --dll $Default
+py -3.12 tools/scripts/windows_input.py --dll $Test
+py -3.12 tools/scripts/windows_input.py --dll $Test --enable-input-test
+py -3.12 tools/scripts/windows_input.py --dll $Test --enable-input-test --mode focus-change
+py -3.12 tools/scripts/windows_input.py --dll $Test --enable-input-test --mode escape
+py -3.12 tools/scripts/windows_input.py --dll $Test --enable-input-test --mode mouse
+```
+
+Use a blank unsaved document; verify the exact text only in the explicit test.
+The stale-focus and Escape tests must not insert text. The mouse test is limited
+to moving and clicking within the focused document. Repeat with different monitor
+scales, including one to the left of the primary display. The test reports
+native acceptance, not independent proof of an application effect.
+
+For a password-control refusal, open a **second** non-elevated PowerShell
+and run `powershell -NoProfile -STA -File tools/scripts/windows_password_fixture.ps1`.
+In the first shell, run:
+
+```powershell
+py -3.12 tools/scripts/windows_input.py --dll $Default --mode password
+```
+
+Focus the dummy masked field within the countdown. No real credentials are
+needed or read. The elevated-target rejection requires an independently existing
+elevated window while the test process stays non-elevated:
+
+```powershell
+py -3.12 tools/scripts/windows_input.py --dll $Default --mode elevated
+```
+
+If no elevated window is available, leave that test unverified. Unknown tokens
+also refuse any access but are not proof of an elevation-specific rejection.
+These are manual checks, not CI tests. No controlled delivery goes through
+WindowsHost; its engine capabilities remain gated.

@@ -18,7 +18,7 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
 };
 use ::windows::core::PCWSTR;
 
-use crate::policy::EscapeTap;
+use crate::policy::{EscapeTap, Target};
 use super::{input, security::{verify_desktop, verify_process}};
 use ::windows::Win32::System::Threading::GetCurrentProcessId;
 
@@ -29,7 +29,6 @@ const GUARD_ERROR: &str = "stop guard unavailable";
 const RUNNING: u8 = 0;
 const STOPPED: u8 = 1;
 const ESCAPE_DETECTED: u8 = 2;
-
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
@@ -39,6 +38,7 @@ thread_local! {
 
 pub(super) struct Session {
     generation: u64,
+    test_target: Option<Target>,
     started: Instant,
     heartbeat: AtomicU64,
     installed: AtomicBool,
@@ -70,6 +70,10 @@ impl Session {
 
     fn latch(&self, reason: u8) {
         let _ = self.stop_reason.compare_exchange(RUNNING, reason, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    fn accepts_target(&self, target: &Target) -> bool {
+        self.test_target.as_ref() == Some(target)
     }
 
     pub(super) fn armed(&self) -> bool {
@@ -124,6 +128,22 @@ pub(super) fn status() -> Result<Status, &'static str> {
 }
 
 pub(super) fn start() -> Result<u64, &'static str> {
+    start_session(None)
+}
+
+pub(super) fn start_test(target: Target, enabled: bool) -> Result<u64, &'static str> {
+    if !cfg!(feature = "desktop-input") || !enabled {
+        return Err("native desktop input is disabled");
+    }
+    let focused = super::focus::read()?;
+    if focused.target != target || ![50004, 50030].contains(&focused.control_type) {
+        return Err("test target changed");
+    }
+    super::security::verify_test_process(target.pid)?;
+    start_session(Some(target))
+}
+
+fn start_session(test_target: Option<Target>) -> Result<u64, &'static str> {
     verify_desktop()?;
     verify_process(unsafe { GetCurrentProcessId() })?;
     let mut worker = WORKER.lock().map_err(|_| GUARD_ERROR)?;
@@ -134,7 +154,7 @@ pub(super) fn start() -> Result<u64, &'static str> {
     let generation = NEXT_GENERATION.try_update(Ordering::Relaxed, Ordering::Relaxed,
         |value| value.checked_add(1)).map_err(|_| GUARD_ERROR)?;
     let session = Arc::new(Session {
-        generation, started: Instant::now(), heartbeat: AtomicU64::new(0),
+        generation, test_target, started: Instant::now(), heartbeat: AtomicU64::new(0),
         installed: AtomicBool::new(false), stop_reason: AtomicU8::new(RUNNING),
         exit: AtomicBool::new(false),
     });
@@ -154,7 +174,20 @@ pub(super) fn start() -> Result<u64, &'static str> {
 }
 
 pub(super) fn stop() -> Result<(), &'static str> {
+    stop_for(None)
+}
+
+pub(super) fn stop_owned(generation: u64) -> Result<(), &'static str> {
+    stop_for(Some(generation))
+}
+
+fn stop_for(generation: Option<u64>) -> Result<(), &'static str> {
     let mut worker = WORKER.lock().map_err(|_| GUARD_ERROR)?;
+    if let Some(generation) = generation
+        && worker.as_ref().map(|worker| worker.session.generation) != Some(generation)
+    {
+        return Err("stop generation changed");
+    }
     let joined = if let Some(worker) = worker.take() {
         worker.session.stop();
         worker.session.exit.store(true, Ordering::Release);
@@ -166,11 +199,15 @@ pub(super) fn stop() -> Result<(), &'static str> {
     joined
 }
 
-pub(super) fn session(generation: u64) -> Result<Arc<Session>, &'static str> {
+pub(super) fn session(generation: u64, target: &Target) -> Result<Arc<Session>, &'static str> {
     let worker = WORKER.lock().map_err(|_| GUARD_ERROR)?;
     let worker = worker.as_ref().ok_or(GUARD_ERROR)?;
     if worker.session.generation != generation || !worker.session.armed() {
         return Err(GUARD_ERROR);
+    }
+    if !worker.session.accepts_target(target) {
+        worker.session.stop();
+        return Err("test session is not armed for this target");
     }
     Ok(Arc::clone(&worker.session))
 }
@@ -259,35 +296,5 @@ unsafe extern "system" fn callback(code: i32, wparam: WPARAM, lparam: LPARAM) ->
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_heartbeat_latches_stop_even_if_heartbeat_recovers() {
-        let session = Session {
-            generation: 1, started: Instant::now(), heartbeat: AtomicU64::new(0),
-            installed: AtomicBool::new(true), stop_reason: AtomicU8::new(RUNNING),
-            exit: AtomicBool::new(false),
-        };
-        assert!(!session.armed());
-        session.pulse();
-        assert!(!session.armed());
-        session.stop_from_escape();
-        assert_eq!(session.stop_reason.load(Ordering::Acquire), STOPPED);
-    }
-
-    #[test]
-    fn physical_escape_reason_is_latched_before_later_guard_loss() {
-        let session = Session {
-            generation: 1, started: Instant::now(), heartbeat: AtomicU64::new(0),
-            installed: AtomicBool::new(true), stop_reason: AtomicU8::new(RUNNING),
-            exit: AtomicBool::new(false),
-        };
-        session.pulse();
-        assert!(session.armed());
-        session.stop_from_escape();
-        session.stop();
-        assert!(!session.armed());
-        assert_eq!(session.stop_reason.load(Ordering::Acquire), ESCAPE_DETECTED);
-    }
-}
+#[path = "guard_tests.rs"]
+mod tests;

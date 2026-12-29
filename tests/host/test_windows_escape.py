@@ -19,7 +19,9 @@ class Observer:
         if operation == "guard.start":
             self.generation = 7
             return 7
-        if operation == "guard.stop":
+        if operation == "guard.stop_owned":
+            if payload["generation"] != self.state.get("generation", self.generation):
+                raise OSError("generation changed")
             self.released = True
             self.generation = None
             return True
