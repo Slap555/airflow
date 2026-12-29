@@ -48,6 +48,14 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
             decode::<Empty>(payload)?;
             encode(&guard::start()?)
         }
+        ("guard", "start_diagnostic") => {
+            decode::<Empty>(payload)?;
+            encode(&guard::start_diagnostic()?)
+        }
+        ("guard", "escape_diagnostics") => {
+            let request: Generation = decode(payload)?;
+            encode(&guard::diagnostic_status(request.generation)?)
+        }
         ("guard", "start_test") => {
             let request: StartTest = decode(payload)?;
             encode(&guard::start_test(request.target, request.enable_input)?)
@@ -122,6 +130,20 @@ mod tests {
     fn explicit_true_test_flag_cannot_enable_default_dll() {
         let request = br#"{"enable_input":true,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]}}"#;
         assert_eq!(dispatch("guard", "start_test", request), Err("native desktop input is disabled"));
+    }
+
+    #[test]
+    fn diagnostics_are_generation_bound_and_cannot_read_an_idle_hook() {
+        assert!(dispatch("guard", "escape_diagnostics", br#"{"generation":1}"#).is_err());
+        assert!(dispatch("guard", "escape_diagnostics", b"{}").is_err());
+        assert!(dispatch("guard", "start_diagnostic", br#"{"input":true}"#).is_err());
+    }
+
+    #[cfg(feature = "desktop-input")]
+    #[test]
+    fn escape_diagnostics_refuse_the_input_enabled_dll_without_installing_hook() {
+        assert_eq!(dispatch("guard", "start_diagnostic", b"{}"),
+                   Err("Escape diagnostics require a DLL without desktop input"));
     }
 
     #[test]

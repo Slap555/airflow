@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .bridge import Transport
+from .escapemetrics import EscapeDiagnostic, parse_escape_diagnostic
 from .geometry import Geometry, parse_geometry
 from .tree import ForegroundTree, parse_tree
 from .schema import (
@@ -52,6 +53,20 @@ class WindowsDiagnostics:
             raise PermissionError("the stop diagnostic requires a DLL built without desktop input")
 
         return parse_integer(self._transport.call("guard.start", {}), 1, MAXIMUM_UINT64)
+
+    def start_escape_diagnostic(self) -> int:
+        """Start the explicitly requested listen-only Escape diagnostic."""
+        if self.is_input_enabled_in_dll():
+            raise PermissionError("Escape diagnostics require a DLL built without desktop input")
+
+        return parse_integer(self._transport.call("guard.start_diagnostic", {}), 1, MAXIMUM_UINT64)
+
+    def read_escape_diagnostic(self, generation: int) -> EscapeDiagnostic:
+        """Read only Escape aggregates and hook health for the requested generation."""
+        generation = parse_integer(generation, 1, MAXIMUM_UINT64)
+        return parse_escape_diagnostic(self._transport.call("guard.escape_diagnostics", {
+            "generation": generation,
+        }), generation)
 
     def stop_observer(self, generation: int | None = None) -> None:
         """Release the observer and join its thread before unloading the DLL."""
