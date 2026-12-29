@@ -12,7 +12,7 @@ MAXIMUM_MESSAGE_BYTES = 64 * 1024 * 1024
 STATUS_OK = 0
 DIAGNOSTIC_OPERATIONS = frozenset({
     "system.version", "system.input_enabled", "screen.focused", "screen.tree", "screen.geometry", "security.foreground",
-    "guard.start", "guard.start_diagnostic", "guard.escape_diagnostics", "guard.status", "guard.stop", "guard.stop_owned",
+    "guard.start", "guard.status", "guard.stop", "guard.stop_owned",
 })
 
 

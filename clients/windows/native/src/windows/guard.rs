@@ -1,16 +1,28 @@
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering}, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-mod hook;
-mod metrics;
-
 use serde::Serialize;
-use crate::policy::Target;
-use metrics::{EscapeMetrics, EscapeCounts};
+use ::windows::Win32::Foundation::{HINSTANCE, HMODULE, LPARAM, LRESULT, WPARAM};
+use ::windows::Win32::System::LibraryLoader::{
+    GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    GetModuleHandleExW,
+};
+use ::windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+use ::windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, DispatchMessageW, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
+    LLKHF_LOWER_IL_INJECTED, MSG, PM_REMOVE, PeekMessageW, SetWindowsHookExW,
+    TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+    WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+};
+use ::windows::core::PCWSTR;
+
+use crate::policy::{EscapeTap, Target};
 use super::{input, security::{verify_desktop, verify_process}};
 use ::windows::Win32::System::Threading::GetCurrentProcessId;
 
+const LOOP_INTERVAL: Duration = Duration::from_millis(10);
 const MAX_HEARTBEAT_AGE_MS: u64 = 250;
 const START_TIMEOUT: Duration = Duration::from_secs(2);
 const GUARD_ERROR: &str = "stop guard unavailable";
@@ -20,10 +32,13 @@ const ESCAPE_DETECTED: u8 = 2;
 static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 
+thread_local! {
+    static CALLBACK: RefCell<Option<(Arc<Session>, EscapeTap)>> = const { RefCell::new(None) };
+}
+
 pub(super) struct Session {
     generation: u64,
     test_target: Option<Target>,
-    metrics: Option<EscapeMetrics>,
     started: Instant,
     heartbeat: AtomicU64,
     installed: AtomicBool,
@@ -40,13 +55,9 @@ impl Session {
         self.heartbeat.store(self.now(), Ordering::Release);
     }
 
-    fn heartbeat_age_ms(&self) -> Option<u64> {
-        let last = self.heartbeat.load(Ordering::Acquire);
-        (last != 0).then(|| self.now().saturating_sub(last))
-    }
-
     fn recent(&self) -> bool {
-        self.heartbeat_age_ms().is_some_and(|age| age <= MAX_HEARTBEAT_AGE_MS)
+        let last = self.heartbeat.load(Ordering::Acquire);
+        last != 0 && self.now().saturating_sub(last) <= MAX_HEARTBEAT_AGE_MS
     }
 
     pub(super) fn stop(&self) {
@@ -89,29 +100,26 @@ pub(super) struct Status {
     armed: bool,
 }
 
-impl Session {
-    fn status(&self) -> Status {
-        let installed = self.installed.load(Ordering::Acquire);
-        let heartbeat_recent = self.recent();
-        if !installed || !heartbeat_recent || self.exit.load(Ordering::Acquire) {
-            self.stop();
-        }
-        let reason = self.stop_reason.load(Ordering::Acquire);
-        Status {
-            generation: Some(self.generation),
-            installed,
-            heartbeat_recent,
-            stopped: reason != RUNNING,
-            escape_detected: reason == ESCAPE_DETECTED,
-            armed: installed && heartbeat_recent && reason == RUNNING,
-        }
-    }
-}
-
 pub(super) fn status() -> Result<Status, &'static str> {
     let worker = WORKER.lock().map_err(|_| GUARD_ERROR)?;
     Ok(match worker.as_ref() {
-        Some(worker) => worker.session.status(),
+        Some(worker) => {
+            let session = &worker.session;
+            let installed = session.installed.load(Ordering::Acquire);
+            let heartbeat_recent = session.recent();
+            if !installed || !heartbeat_recent || session.exit.load(Ordering::Acquire) {
+                session.stop();
+            }
+            let reason = session.stop_reason.load(Ordering::Acquire);
+            Status {
+                generation: Some(session.generation),
+                installed,
+                heartbeat_recent,
+                stopped: reason != RUNNING,
+                escape_detected: reason == ESCAPE_DETECTED,
+                armed: installed && heartbeat_recent && reason == RUNNING,
+            }
+        }
         None => Status {
             generation: None, installed: false, heartbeat_recent: false,
             stopped: true, escape_detected: false, armed: false,
@@ -119,40 +127,8 @@ pub(super) fn status() -> Result<Status, &'static str> {
     })
 }
 
-#[derive(Serialize)]
-pub(super) struct DiagnosticStatus {
-    status: Status,
-    hook_thread_running: bool,
-    heartbeat_age_ms: Option<u64>,
-    counts: EscapeCounts,
-}
-
-pub(super) fn diagnostic_status(generation: u64) -> Result<DiagnosticStatus, &'static str> {
-    let worker = WORKER.lock().map_err(|_| GUARD_ERROR)?;
-    let worker = worker.as_ref().ok_or(GUARD_ERROR)?;
-    let session = &worker.session;
-    if generation != session.generation {
-        return Err("diagnostic generation changed");
-    }
-    let metrics = session.metrics.as_ref().ok_or("Escape diagnostic not enabled")?;
-    let status = session.status();
-    Ok(DiagnosticStatus {
-        status,
-        hook_thread_running: !worker.thread.is_finished(),
-        heartbeat_age_ms: session.heartbeat_age_ms(),
-        counts: metrics.snapshot()?,
-    })
-}
-
 pub(super) fn start() -> Result<u64, &'static str> {
-    start_session(None, false)
-}
-
-pub(super) fn start_diagnostic() -> Result<u64, &'static str> {
-    if cfg!(feature = "desktop-input") {
-        return Err("Escape diagnostics require a DLL without desktop input");
-    }
-    start_session(None, true)
+    start_session(None)
 }
 
 pub(super) fn start_test(target: Target, enabled: bool) -> Result<u64, &'static str> {
@@ -164,10 +140,10 @@ pub(super) fn start_test(target: Target, enabled: bool) -> Result<u64, &'static 
         return Err("test target changed");
     }
     super::security::verify_test_process(target.pid)?;
-    start_session(Some(target), false)
+    start_session(Some(target))
 }
 
-fn start_session(test_target: Option<Target>, diagnostic: bool) -> Result<u64, &'static str> {
+fn start_session(test_target: Option<Target>) -> Result<u64, &'static str> {
     verify_desktop()?;
     verify_process(unsafe { GetCurrentProcessId() })?;
     let mut worker = WORKER.lock().map_err(|_| GUARD_ERROR)?;
@@ -178,14 +154,14 @@ fn start_session(test_target: Option<Target>, diagnostic: bool) -> Result<u64, &
     let generation = NEXT_GENERATION.try_update(Ordering::Relaxed, Ordering::Relaxed,
         |value| value.checked_add(1)).map_err(|_| GUARD_ERROR)?;
     let session = Arc::new(Session {
-        generation, test_target, metrics: diagnostic.then(EscapeMetrics::new), started: Instant::now(), heartbeat: AtomicU64::new(0),
+        generation, test_target, started: Instant::now(), heartbeat: AtomicU64::new(0),
         installed: AtomicBool::new(false), stop_reason: AtomicU8::new(RUNNING),
         exit: AtomicBool::new(false),
     });
     let (sender, receiver) = mpsc::sync_channel(1);
     let worker_session = Arc::clone(&session);
     let thread = thread::Builder::new().name("airflow-stop-hook".into())
-        .spawn(move || hook::run(worker_session, sender)).map_err(|_| GUARD_ERROR)?;
+        .spawn(move || run(worker_session, sender)).map_err(|_| GUARD_ERROR)?;
     *worker = Some(Worker { session: Arc::clone(&session), thread });
 
     if receiver.recv_timeout(START_TIMEOUT) != Ok(true) || !session.armed() {
@@ -234,6 +210,89 @@ pub(super) fn session(generation: u64, target: &Target) -> Result<Arc<Session>, 
         return Err("test session is not armed for this target");
     }
     Ok(Arc::clone(&worker.session))
+}
+
+fn run(session: Arc<Session>, ready: mpsc::SyncSender<bool>) -> Result<(), &'static str> {
+    if verify_desktop().is_err() || unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) } < 0 {
+        let _ = ready.send(false);
+        session.stop();
+        return Err(GUARD_ERROR);
+    }
+
+    let mut module = HMODULE::default();
+    let found = unsafe {
+        GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            PCWSTR(callback as *const () as *const u16), &mut module,
+        )
+    };
+    if found.is_err() || module.0.is_null() {
+        let _ = ready.send(false);
+        session.stop();
+        return Err(GUARD_ERROR);
+    }
+
+    CALLBACK.with(|state| *state.borrow_mut() = Some((Arc::clone(&session), EscapeTap::default())));
+    let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), Some(HINSTANCE(module.0)), 0) };
+    let Ok(hook) = hook else {
+        let _ = ready.send(false);
+        session.stop();
+        return Err(GUARD_ERROR);
+    };
+    session.installed.store(true, Ordering::Release);
+    session.pulse();
+    if ready.send(true).is_ok() {
+        pump(&session);
+    }
+    session.stop();
+    session.installed.store(false, Ordering::Release);
+    let unhooked = unsafe { UnhookWindowsHookEx(hook) }.map_err(|_| GUARD_ERROR);
+    CALLBACK.with(|state| *state.borrow_mut() = None);
+    unhooked
+}
+
+fn pump(session: &Session) {
+    while !session.exit.load(Ordering::Acquire) {
+        let mut message = MSG::default();
+        while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+            if message.message == WM_QUIT || session.exit.load(Ordering::Acquire) {
+                return;
+            }
+            unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+        if !session.recent() || verify_desktop().is_err() {
+            session.stop();
+            return;
+        }
+        session.pulse();
+        thread::sleep(LOOP_INTERVAL);
+    }
+}
+
+unsafe extern "system" fn callback(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == 0 && lparam.0 != 0 {
+        let event = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let message = wparam.0 as u32;
+        if event.vkCode == u32::from(VK_ESCAPE.0) {
+            let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+            let up = matches!(message, WM_KEYUP | WM_SYSKEYUP);
+            let injected = event.flags.0 & (LLKHF_INJECTED.0 | LLKHF_LOWER_IL_INJECTED.0) != 0;
+            if down || up {
+                CALLBACK.with(|state| {
+                    if let Ok(mut state) = state.try_borrow_mut()
+                        && let Some((session, taps)) = state.as_mut()
+                        && taps.update(down, injected, event.time)
+                    {
+                        session.stop_from_escape();
+                    }
+                });
+            }
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 #[cfg(test)]

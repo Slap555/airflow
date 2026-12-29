@@ -17,8 +17,6 @@ prefix before the rejection. Never retry a failed delivery automatically.
 | `guard.stop_owned` | `{"generation":1}` | `true` after releasing precisely that generation |
 | `input.mouse` (disabled by default) | `{"generation":1,"geometry":{...},"x":10,"y":20,"action":"move"}` | `true` for move or `left_click` |
 | `security.foreground` | `{}` | Foreground HWND, caller and target PID, elevation, UIAccess, integrity RID, and `passes_token_check` |
-| `guard.start_diagnostic` | `{}` | Listen-only Escape diagnostic generation, default DLL only |
-| `guard.escape_diagnostics` | `{"generation":1}` | Escape-only aggregate counters, intervals and observer/thread state for that generation |
 | `guard.start` | `{}` | A positive generation number |
 | `guard.status` | `{}` | `{"generation":null,"installed":false,"heartbeat_recent":false,"stopped":true,"escape_detected":false,"armed":false}` when idle |
 | `guard.stop` | `{}` | `true` after joining the worker and draining keyboard delivery |
@@ -133,37 +131,6 @@ An inaccessible, unsupported or changed focus is a legitimate diagnostic
 refusal. Try a simple ordinary control rather than relaxing the safety
 checks. No tests install a live hook or drive the desktop, and the manual
 script cannot enable native input or emit any synthetic events.
-
-## Escape-only diagnostic (manual, standard user)
-
-To isolate a live double Escape timeout, build the default DLL and run the
-dedicated listener from a non-elevated PowerShell:
-
-```powershell
-cargo build --locked --manifest-path clients/windows/native/Cargo.toml
-python tools/scripts/windows_escape.py --dll .\clients\windows\native\target\debug\airflow_native.dll
-```
-
-Wait for READY, focus a blank Notepad document, then physically press and release
-Escape twice within 450 ms. Repeat if necessary, within the 30-second deadline.
-Only the explicitly started diagnostic observer records aggregates in memory.
-The script prints changed snapshots and the final timeout snapshot, and joins
-the observer before exiting. No UIA read, other keyboard event counters, raw key
-events, text, absolute event timestamps, files or network telemetry are recorded.
-
-- `counts.events_total` is the sum of Escape down/up events delivered to the hook.
-- `physical` means Windows did not mark the event as injected. `injected` means
-  either existing injected flag was set. These are separate streams, not proof
-  of a hardware source. Each has down, up, distinct down and repeat down counts,
-  plus the last and minimum interval between distinct downs (milliseconds).
-- `status` preserves the existing observer generation, installation, heartbeat
-  and stop flags. `hook_thread_running` reports whether the worker has finished;
-  `heartbeat_age_ms` measures its last pulse. A live thread and heartbeat do not
-  prove that Windows is still delivering events to the registered hook.
-- No events with a live worker indicates missing callback delivery, not proof of
-  its cause. Injected-only events are deliberately ineligible for stop. A physical
-  repeat without a release does not count as a distinct press. A gap above 450 ms
-  is outside the stop window. The stop policy and input gates are unchanged.
 
 ## Controlled Notepad tests (manual, standard user)
 
