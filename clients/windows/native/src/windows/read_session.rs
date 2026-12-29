@@ -117,7 +117,7 @@ impl Session {
         if !hwnd.0.is_null() {
             read_scope::verify_handle(self.scope.frame, hwnd)?;
         }
-        read_password::verify(&self.automation, element, hwnd)
+        read_password::verify(element, hwnd)
             .map_err(|failure| failure.window(hwnd.0 as usize, pid))?;
         Ok(pid)
     }

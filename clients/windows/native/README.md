@@ -258,7 +258,9 @@ the foreground HWND root, or a separately verified hosted CoreWindow. No browser
 allowlist grants access. Unknown tokens and out-of-window native handles are refused.
 An explicit password flag always refuses a read. An absent or UIA NotSupported password
 property is accepted only for a known non-input control role, with no native text-input
-class and no writable ValuePattern. Unknown, custom or text-input roles and failed
+class and no writable ValuePattern. VT_UNKNOWN must match the COM identity returned by
+UiaGetReservedNotSupportedValue. If pattern availability is absent, the pattern itself
+must be unavailable or explicitly read-only. Unknown, custom or text-input roles and failed
 editability checks remain fail-closed. Neither password values nor ValuePattern values
 are read. Refused password checks include numeric control and VARIANT types when available.
 The focused path is mandatory. Read-only observation does not require a provider's optional

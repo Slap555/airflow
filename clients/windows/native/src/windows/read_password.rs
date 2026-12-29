@@ -1,7 +1,9 @@
-use ::windows::Win32::Foundation::HWND;
-use ::windows::Win32::System::Variant::{VT_BOOL, VT_EMPTY, VARIANT};
+use ::windows::core::{IUnknown, Interface};
+use ::windows::Win32::Foundation::{HWND, S_OK};
+use ::windows::Win32::System::Variant::{VT_BOOL, VT_EMPTY, VT_UNKNOWN, VARIANT};
 use ::windows::Win32::UI::Accessibility::{
-    IUIAutomation, IUIAutomationElement, IUIAutomationValuePattern,
+    IUIAutomationElement, IUIAutomationValuePattern, UiaGetReservedNotSupportedValue,
+    UIA_E_NOTSUPPORTED,
     UIA_IsPasswordPropertyId, UIA_IsValuePatternAvailablePropertyId, UIA_ValuePatternId,
     UIA_WindowControlTypeId, UIA_PaneControlTypeId, UIA_ButtonControlTypeId,
     UIA_TabControlTypeId, UIA_TabItemControlTypeId, UIA_ToolBarControlTypeId,
@@ -48,21 +50,71 @@ fn is_native_input(hwnd: HWND) -> Read<bool> {
         || class.starts_with("windowsforms10.edit.") || class.starts_with("windowsforms10.combobox."))
 }
 
-fn is_editable_value(element: &IUIAutomationElement) -> Read<bool> {
-    // Unlike IsPassword, the UIA pattern-availability property's documented default is false.
-    let available = unsafe { element.GetCurrentPropertyValue(UIA_IsValuePatternAvailablePropertyId) }
-        .map_err(|error| Failure::com("password_value_pattern_available", error))?;
-    if available.vt() != VT_BOOL {
-        return Err(Failure::new(STAGE, "password_state_unknown"));
+fn missing_property(variant_type: u16, matches_reserved: impl FnOnce() -> Read<bool>) -> Read<bool> {
+    if variant_type == VT_EMPTY.0 {
+        return Ok(true);
     }
-    if !bool::try_from(&available).map_err(|_| Failure::new(STAGE, "password_state_unknown"))? {
+    if variant_type != VT_UNKNOWN.0 {
+        return Ok(false);
+    }
+    matches_reserved()
+}
+
+fn is_not_supported(value: &VARIANT, stage: &'static str) -> Read<bool> {
+    missing_property(value.vt().0, || {
+        let actual = IUnknown::try_from(value).map_err(|error| Failure::com(stage, error))?;
+        let reserved = unsafe { UiaGetReservedNotSupportedValue() }.map_err(|error| Failure::com(stage, error))?;
+        // Canonical IUnknown identity, not the VARIANT tag or a provider-supplied attribute.
+        let actual = actual.cast::<IUnknown>().map_err(|error| Failure::com(stage, error))?;
+        let reserved = reserved.cast::<IUnknown>().map_err(|error| Failure::com(stage, error))?;
+        Ok(actual.as_raw() == reserved.as_raw())
+    })
+}
+
+fn editable_pattern_when_availability_missing(element: &IUIAutomationElement) -> Read<bool> {
+    // The generated COM wrapper conflates success with a null interface and E_POINTER.
+    // Inspect the actual HRESULT so a failing call cannot be mistaken for absent ValuePattern.
+    let mut pointer = std::ptr::null_mut();
+    let status = unsafe {
+        (element.vtable().GetCurrentPattern)(element.as_raw(), UIA_ValuePatternId, &mut pointer)
+    };
+    if status.0 as u32 == UIA_E_NOTSUPPORTED && pointer.is_null() {
+        return Ok(false);
+    }
+    if status != S_OK {
+        return Err(Failure::com("password_value_pattern", ::windows::core::Error::from_hresult(status)));
+    }
+    if pointer.is_null() {
+        return Ok(false);
+    }
+    let unknown = unsafe { IUnknown::from_raw(pointer) };
+    let pattern: IUIAutomationValuePattern = unknown.cast()
+        .map_err(|error| Failure::com("password_value_pattern", error))?;
+    is_pattern_editable(&pattern)
+}
+
+fn is_pattern_editable(pattern: &IUIAutomationValuePattern) -> Read<bool> {
+    let readonly = unsafe { pattern.CurrentIsReadOnly() }
+        .map_err(|error| Failure::com("password_value_readonly", error))?;
+    Ok(!readonly.as_bool())
+}
+
+fn is_editable_value(element: &IUIAutomationElement) -> Read<bool> {
+    const AVAILABLE: &str = "password_value_pattern_available";
+    let available = unsafe { element.GetCurrentPropertyValue(UIA_IsValuePatternAvailablePropertyId) }
+        .map_err(|error| Failure::com(AVAILABLE, error))?;
+    if available.vt() != VT_BOOL {
+        if is_not_supported(&available, AVAILABLE)? {
+            return editable_pattern_when_availability_missing(element);
+        }
+        return Err(Failure::new(AVAILABLE, "password_state_unknown"));
+    }
+    if !bool::try_from(&available).map_err(|_| Failure::new(AVAILABLE, "password_state_unknown"))? {
         return Ok(false);
     }
     let pattern: IUIAutomationValuePattern = unsafe { element.GetCurrentPatternAs(UIA_ValuePatternId) }
         .map_err(|error| Failure::com("password_value_pattern", error))?;
-    let readonly = unsafe { pattern.CurrentIsReadOnly() }
-        .map_err(|error| Failure::com("password_value_readonly", error))?;
-    Ok(!readonly.as_bool())
+    is_pattern_editable(&pattern)
 }
 
 fn verify_unknown(
@@ -73,11 +125,13 @@ fn verify_unknown(
         if !editable {
             return Ok(());
         }
+        return Err(Failure::new("password_editability", "password_state_unknown")
+            .password_metadata(Some(control_type), variant_type));
     }
     Err(Failure::new(STAGE, "password_state_unknown").password_metadata(Some(control_type), variant_type))
 }
 
-pub(super) fn verify(automation: &IUIAutomation, element: &IUIAutomationElement, hwnd: HWND) -> Read<()> {
+pub(super) fn verify(element: &IUIAutomationElement, hwnd: HWND) -> Read<()> {
     let password = unsafe { element.GetCurrentPropertyValueEx(UIA_IsPasswordPropertyId, true) }
         .map_err(|error| Failure::com(STAGE, error))?;
     if password.vt() == VT_BOOL {
@@ -86,8 +140,8 @@ pub(super) fn verify(automation: &IUIAutomation, element: &IUIAutomationElement,
     let variant_type = password.vt().0;
     let control_type = unsafe { element.CurrentControlType() }
         .map_err(|error| Failure::com("password_control_type", error).password_metadata(None, variant_type))?.0;
-    let unsupported = password.vt() == VT_EMPTY || unsafe { automation.CheckNotSupported(&password) }
-        .map_err(|error| Failure::com(STAGE, error).password_metadata(Some(control_type), variant_type))?.as_bool();
+    let unsupported = is_not_supported(&password, "password_not_supported_identity")
+        .map_err(|failure| failure.password_metadata(Some(control_type), variant_type))?;
     verify_unknown(control_type, variant_type, unsupported, || {
         if is_native_input(hwnd)? {
             return Ok(true);
@@ -99,11 +153,46 @@ pub(super) fn verify(automation: &IUIAutomation, element: &IUIAutomationElement,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ::windows::Win32::System::Variant::{VT_UNKNOWN, VT_I4};
+    use ::windows::Win32::System::Variant::VT_I4;
     use ::windows::Win32::UI::Accessibility::{
         UIA_EditControlTypeId, UIA_DocumentControlTypeId, UIA_ComboBoxControlTypeId,
         UIA_TextControlTypeId, UIA_CustomControlTypeId,
     };
+
+    #[test]
+    fn missing_variant_requires_the_reserved_identity_for_vt_unknown() {
+        assert!(missing_property(VT_EMPTY.0, || panic!("empty has no object")).unwrap());
+        assert!(missing_property(VT_UNKNOWN.0, || Ok(true)).unwrap());
+        assert!(!missing_property(VT_UNKNOWN.0, || Ok(false)).unwrap());
+        assert!(!missing_property(VT_I4.0, || panic!("not an IUnknown")).unwrap());
+    }
+
+    #[test]
+    fn actual_com_sentinel_matches_but_unrelated_iunknown_does_not() {
+        let _apartment = focus::Apartment::enter_checked().unwrap();
+        let sentinel = VARIANT::from(unsafe { UiaGetReservedNotSupportedValue() }.unwrap());
+        let other = VARIANT::from(focus::automation_checked().unwrap().cast::<IUnknown>().unwrap());
+        assert_eq!(sentinel.vt(), VT_UNKNOWN);
+        assert_eq!(other.vt(), VT_UNKNOWN);
+        assert!(is_not_supported(&sentinel, STAGE).unwrap());
+        assert!(!is_not_supported(&other, STAGE).unwrap());
+    }
+
+    #[test]
+    fn failure_to_verify_reserved_identity_is_not_equivalent_to_absence() {
+        let failure = missing_property(VT_UNKNOWN.0,
+            || Err(Failure::new("password_not_supported_identity", "provider_call_failed"))).unwrap_err();
+        assert_eq!(failure.stage, "password_not_supported_identity");
+    }
+
+    #[test]
+    fn non_reserved_iunknown_is_never_accepted_even_on_a_pane() {
+        let unsupported = missing_property(VT_UNKNOWN.0, || Ok(false)).unwrap();
+        let failure = verify_unknown(UIA_PaneControlTypeId.0, VT_UNKNOWN.0, unsupported,
+            || panic!("arbitrary object cannot grant access")).unwrap_err();
+        assert_eq!(failure.reason, "password_state_unknown");
+        assert_eq!(failure.variant_type, Some(VT_UNKNOWN.0));
+    }
 
     #[test]
     fn explicit_password_is_rejected_independently_of_role() {
