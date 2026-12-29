@@ -20,7 +20,7 @@ fn root_id(path: &[::windows::Win32::UI::Accessibility::IUIAutomationElement]) -
 }
 
 fn inspect(operation: &str, warnings: &mut Vec<Failure>) -> Read<Value> {
-    let session = Session::new()?;
+    let session = Session::new(warnings)?;
     let result = (|| -> Read<Value> {
         let result = match operation {
             "focused" => {

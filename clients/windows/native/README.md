@@ -242,11 +242,14 @@ foreground, not as a diagnosis of the original failure.
 ### Read-only UIA architecture and diagnostic matrix
 
 Screen observation uses a separate MTA thread for each serialized operation. COM references
-are released on that thread before it joins. UIA2 connection and transaction timeouts are
-1 second; tree scanning has an 8-second cooperative budget (focus verification has its own
-4-second budget). These are not hard wall-clock deadlines for arbitrary COM calls. The matrix
-script isolates each probe in a subprocess with a 25-second watchdog; the runtime does not
-terminate or detach a COM thread.
+are released on that thread before it joins. The read-only client prefers CUIAutomation8
+and falls back to CUIAutomation if the newer class or interface is unavailable. UIA2
+connection and transaction timeouts are best-effort settings of 1 second. A missing
+IUIAutomation2 interface or failed timeout setter records a warning and continues with
+the provider's defaults; security checks remain mandatory. Tree scanning has an 8-second
+cooperative budget (focus verification has its own 4-second budget). These are not hard
+wall-clock deadlines for arbitrary COM calls. The matrix script isolates each probe in a
+subprocess with a 25-second watchdog; the runtime does not terminate or detach a COM thread.
 
 The foreground HWND, its native focus HWND and all native parents must belong to the actual
 foreground window. Every UIA PID and nonzero HWND is checked using the existing token policy.
