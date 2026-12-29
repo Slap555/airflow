@@ -10,6 +10,8 @@
     "allow-disconnect-core",
     "allow-settings-set",
     "allow-key-set",
-    "allow-models-list"
+    "allow-models-list",
+    "allow-preview-overlay",
+    "allow-clear-overlay"
   ]
 }

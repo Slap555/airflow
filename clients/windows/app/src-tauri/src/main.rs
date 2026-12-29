@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod connection;
+mod overlay;
 mod preferences;
 mod status;
 mod tray;
@@ -25,6 +26,14 @@ impl Core {
             Some(connection) => connection.snapshot(),
             None => Ok(Status::new(Phase::Disconnected)),
         }
+    }
+
+    fn clear_marks(&self) -> Result<(), &'static str> {
+        let current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
+        if let Some(connection) = current.as_ref() {
+            connection.clear_marks()?;
+        }
+        Ok(())
     }
 
     fn close(&self) -> Result<(), &'static str> {
@@ -105,9 +114,11 @@ async fn models_list(core: State<'_, Core>, vendor: String, consent: bool)
 }
 
 fn main() {
+    overlay::prepare_thread();
     tauri::Builder::default()
         .manage(Core::default())
-        .setup(|app| { tray::install(app)?; Ok(()) })
+        .manage(overlay::Display::default())
+        .setup(|app| { tray::install(app)?; overlay::install(app); Ok(()) })
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -118,7 +129,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             connect_core, core_status, check_permissions, disconnect_core,
-            settings_set, key_set, models_list
+            settings_set, key_set, models_list, overlay::clear_overlay, overlay::overlay_view, overlay::preview_overlay
         ])
         .build(tauri::generate_context!())
         .expect("initialize Airflow")

@@ -73,3 +73,5 @@ input:not([type=checkbox]), select {
 .check input { accent-color: var(--accent); margin-top: 3px; flex-shrink: 0; }
 .consent { background: #242a35; border-radius: 7px; padding: 11px; }
 .provider-form { display: grid; gap: 12px; }
+.overlay-preview { margin-bottom: 16px; }
+.overlay-preview button { margin-top: 10px; }

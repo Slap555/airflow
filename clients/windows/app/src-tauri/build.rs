@@ -9,6 +9,9 @@ fn main() {
                 "settings_set",
                 "key_set",
                 "models_list",
+                "overlay_view",
+                "preview_overlay",
+                "clear_overlay",
             ]),
         ),
     )
