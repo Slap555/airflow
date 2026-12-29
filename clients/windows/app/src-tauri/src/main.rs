@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod connection;
+mod hotkey;
 mod overlay;
 mod preferences;
 mod status;
@@ -153,7 +154,12 @@ fn main() {
     tauri::Builder::default()
         .manage(Core::default())
         .manage(overlay::Display::default())
-        .setup(|app| { tray::install(app)?; overlay::install(app); Ok(()) })
+        .setup(|app| {
+            tray::install(app)?;
+            overlay::install(app);
+            app.manage(hotkey::Hotkey::install(app.handle().clone())?);
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
