@@ -2,12 +2,13 @@ use serde::Serialize;
 use std::sync::{Mutex, OnceLock, mpsc};
 use serde_json::Value;
 
-use super::{dpi, focus, read_error::{Failure, Read}, read_session::Session, tree};
-use crate::pointer::Rect;
-use crate::pointer::TargetClick;
+use super::{dpi, focus, read_error::{Failure, Read}, read_session::Session, security, tree};
+use crate::pointer::{PinRequest, PinnedWindow, Rect, TargetClick, TargetInvoke};
 use crate::policy::Target;
-use ::windows::Win32::Foundation::POINT;
-use ::windows::Win32::UI::Accessibility::{IUIAutomation, UIA_ButtonControlTypeId};
+use ::windows::Win32::Foundation::{HWND, POINT};
+use ::windows::core::Interface;
+use ::windows::Win32::UI::Accessibility::{IUIAutomation, IUIAutomationInvokePattern,
+    UIA_ButtonControlTypeId, UIA_InvokePatternId};
 use ::windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
 use super::{guard, input, mouse};
 
@@ -23,12 +24,88 @@ static WORKER: OnceLock<Result<mpsc::Sender<Request>, &'static str>> = OnceLock:
 
 enum Request {
     Read(String, mpsc::SyncSender<Inspection>),
+    Pin(PinRequest, mpsc::SyncSender<Result<PinnedWindow, &'static str>>),
+    ReadPinned(String, mpsc::SyncSender<Inspection>),
+    Unpin(mpsc::SyncSender<()>),
+    Invoke(TargetInvoke, mpsc::SyncSender<Result<(), &'static str>>),
     Click(TargetClick, mpsc::SyncSender<Result<(), &'static str>>),
+}
+
+struct Pinned {
+    window: PinnedWindow,
+    image: String,
+}
+
+fn pin(request: PinRequest, automation: &IUIAutomation) -> Result<Pinned, &'static str> {
+    if request.hwnd == 0 || request.frame_pid == 0 {
+        return Err("invalid pinned window");
+    }
+    let frame = HWND(request.hwnd as *mut _);
+    let session = Session::pinned(automation, frame, request.frame_pid).map_err(|_| "pinned window rejected")?;
+    let (focused, _) = session.focused_path().map_err(|_| "pinned root unavailable")?;
+    let image = security::process_image(request.frame_pid)?;
+    let window = PinnedWindow { hwnd: request.hwnd, frame_pid: request.frame_pid,
+        root_runtime_id: focused.target.runtime_id };
+    Ok(Pinned { window, image })
+}
+
+fn pinned_session(pinned: &Pinned, automation: &IUIAutomation) -> Result<Session, &'static str> {
+    let window = &pinned.window;
+    let frame = HWND(window.hwnd as *mut _);
+    let session = Session::pinned(automation, frame, window.frame_pid).map_err(|_| "pinned window rejected")?;
+    if security::process_image(window.frame_pid)? != pinned.image
+        || session.focused_path().map_err(|_| "pinned root unavailable")?.0.target.runtime_id != window.root_runtime_id
+    {
+        return Err("pinned window identity changed");
+    }
+    Ok(session)
+}
+
+fn invoke_target(request: TargetInvoke, pinned: &Pinned, automation: &IUIAutomation) -> Result<(), &'static str> {
+    if !request.valid() || request.window != pinned.window {
+        return Err("invalid pinned target");
+    }
+    let stop = guard::action_session(request.generation)?;
+    let _delivery = input::DELIVERY.lock().map_err(|_| "action delivery unavailable")?;
+    let result = dpi::in_per_monitor_v2(|| {
+        let session = pinned_session(pinned, automation)?;
+        let mut warnings = Vec::new();
+        let tree = tree::read(&session, &mut warnings).map_err(|_| "pinned tree rejected")?;
+        let element = tree.element(&request.runtime_id).ok_or("pinned node unavailable")?;
+        let root = session.from_handle(session.scope.frame).map_err(|_| "pinned root unavailable")?;
+        session.verify_branch(element, &root).map_err(|_| "pinned ancestry rejected")?;
+        let role = unsafe { element.CurrentControlType() }.map_err(|_| "pinned role unavailable")?;
+        let enabled = unsafe { element.CurrentIsEnabled() }.map_err(|_| "pinned enabled state unknown")?;
+        let offscreen = unsafe { element.CurrentIsOffscreen() }.map_err(|_| "pinned visibility unknown")?;
+        let cached = unsafe { element.BuildUpdatedCache(&session.cache) }
+            .map_err(|_| "pinned bounds unavailable")?;
+        let bounds = unsafe { cached.CachedBoundingRectangle() }.map_err(|_| "pinned bounds unavailable")?;
+        let rect = Rect { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom };
+        if !matches_pinned_node(&request, &pinned.window, &focus::runtime_id(element)?, rect,
+                                role.0, enabled.as_bool(), offscreen.as_bool()) {
+            return Err("pinned node changed");
+        }
+        let pattern = unsafe { element.GetCurrentPattern(UIA_InvokePatternId) }
+            .map_err(|_| "InvokePattern unavailable")?;
+        let invoke: IUIAutomationInvokePattern = pattern.cast().map_err(|_| "InvokePattern unavailable")?;
+        session.scope.verify_current().map_err(|_| "pinned window changed")?;
+        session.verify_branch(element, &root).map_err(|_| "pinned ancestry changed")?;
+        if !stop.armed() { return Err("stop guard is not armed"); }
+        unsafe { invoke.Invoke() }.map_err(|_| "InvokePattern did not confirm delivery")
+    });
+    if result.is_err() { stop.stop(); }
+    result
 }
 
 fn matches_action(request: &TargetClick, focus: &Target, id: &[i32], bounds: Rect, role: i32) -> bool {
     request.focus == *focus && request.runtime_id.as_slice() == id
         && request.bounds_physical == bounds && role == UIA_ButtonControlTypeId.0
+}
+
+fn matches_pinned_node(request: &TargetInvoke, window: &PinnedWindow, id: &[i32], bounds: Rect,
+                       role: i32, enabled: bool, offscreen: bool) -> bool {
+    request.valid() && &request.window == window && request.runtime_id == id
+        && request.bounds_physical == bounds && role == UIA_ButtonControlTypeId.0 && enabled && !offscreen
 }
 
 fn verify_node(session: &Session, request: &TargetClick, point: POINT) -> Result<(), &'static str> {
@@ -100,9 +177,7 @@ fn root_id(path: &[::windows::Win32::UI::Accessibility::IUIAutomationElement]) -
     focus::runtime_id(root).map_err(|reason| Failure::new("root_identity", reason))
 }
 
-fn inspect(operation: &str, automation: &::windows::Win32::UI::Accessibility::IUIAutomation,
-           warnings: &mut Vec<Failure>) -> Read<Value> {
-    let session = Session::new(automation)?;
+fn inspect(operation: &str, session: &Session, warnings: &mut Vec<Failure>) -> Read<Value> {
     let result = (|| -> Read<Value> {
         let result = match operation {
             "focused" => {
@@ -134,10 +209,18 @@ fn inspect(operation: &str, automation: &::windows::Win32::UI::Accessibility::IU
     result.map_err(|failure| failure.context(session.scope.frame.0 as usize, session.scope.frame_pid))
 }
 
-fn execute(operation: &str, automation: &::windows::Win32::UI::Accessibility::IUIAutomation,
-           startup_warnings: &[Failure]) -> Inspection {
+fn execute(operation: &str, automation: &IUIAutomation, startup_warnings: &[Failure],
+           pinned: Option<&Pinned>) -> Inspection {
     let mut warnings = startup_warnings.to_vec();
-    let (result, failure) = match dpi::in_per_monitor_v2(|| Ok(inspect(operation, automation, &mut warnings))) {
+    let (result, failure) = match dpi::in_per_monitor_v2(|| {
+        let session = match pinned {
+            Some(pinned) => pinned_session(pinned, automation)
+                .map_err(|reason| Failure::new("pinned_session", reason)),
+            None => Session::new(automation),
+        };
+        Ok(session
+            .and_then(|session| inspect(operation, &session, &mut warnings)))
+    }) {
             Ok(Ok(result)) => (Some(result), None),
             Ok(Err(failure)) => (None, Some(failure)),
             Err(reason) => (None, Some(Failure::new("dpi_context", reason))),
@@ -152,15 +235,44 @@ fn run(receiver: mpsc::Receiver<Request>) {
         Ok(_) => Session::open(&mut startup_warnings),
         Err(failure) => Err(failure.clone()),
     };
+    let mut pinned: Option<Pinned> = None;
     for request in receiver {
         match request {
             Request::Read(operation, reply) => {
                 let inspection = match &automation {
-                    Ok(automation) => execute(&operation, automation, &startup_warnings),
+                    Ok(automation) => execute(&operation, automation, &startup_warnings, None),
                     Err(failure) => Inspection { result: None, failure: Some(failure.clone()),
                                                  warnings: startup_warnings.clone() },
                 };
                 let _ = reply.send(inspection);
+            }
+            Request::Pin(request, reply) => {
+                pinned = None;
+                let answer = automation.as_ref().map_err(|_| "UIA client unavailable")
+                    .and_then(|automation| dpi::in_per_monitor_v2(|| pin(request, automation)));
+                if let Ok(value) = &answer {
+                    pinned = Some(Pinned { window: value.window.clone(), image: value.image.clone() });
+                }
+                let _ = reply.send(answer.map(|value| value.window));
+            }
+            Request::ReadPinned(operation, reply) => {
+                let inspection = match (&automation, &pinned) {
+                    (Ok(automation), Some(pinned)) => execute(&operation, automation, &startup_warnings, Some(pinned)),
+                    _ => Inspection { result: None, failure: Some(Failure::new("pinned", "target_unavailable")),
+                                      warnings: Vec::new() },
+                };
+                let _ = reply.send(inspection);
+            }
+            Request::Unpin(reply) => {
+                pinned = None;
+                let _ = reply.send(());
+            }
+            Request::Invoke(request, reply) => {
+                let result = match (&automation, &pinned) {
+                    (Ok(automation), Some(pinned)) => invoke_target(request, pinned, automation),
+                    _ => Err("pinned target unavailable"),
+                };
+                let _ = reply.send(result);
             }
             Request::Click(request, reply) => {
                 let result = automation.as_ref().map_err(|_| "UIA client unavailable")
@@ -192,6 +304,39 @@ pub(super) fn read(operation: &str) -> Result<Inspection, &'static str> {
     let (reply, receiver) = mpsc::sync_channel(1);
     sender()?.send(Request::Read(operation.into(), reply)).map_err(|_| "UIA worker unavailable")?;
     receiver.recv().map_err(|_| "UIA worker unavailable")
+}
+
+pub(super) fn pin_window(request: PinRequest) -> Result<PinnedWindow, &'static str> {
+    if request.hwnd == 0 || request.frame_pid == 0 { return Err("invalid pinned window"); }
+    let _exclusive = READING.try_lock().map_err(|_| "UIA worker busy")?;
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender()?.send(Request::Pin(request, reply)).map_err(|_| "UIA worker unavailable")?;
+    receiver.recv().map_err(|_| "UIA worker unavailable")?
+}
+
+pub(super) fn read_pinned(operation: &str) -> Result<Inspection, &'static str> {
+    if !matches!(operation, "tree" | "geometry") { return Err("unknown pinned screen operation"); }
+    let _exclusive = READING.try_lock().map_err(|_| "UIA worker busy")?;
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender()?.send(Request::ReadPinned(operation.into(), reply)).map_err(|_| "UIA worker unavailable")?;
+    receiver.recv().map_err(|_| "UIA worker unavailable")
+}
+
+pub(super) fn unpin() -> Result<(), &'static str> {
+    let _exclusive = READING.try_lock().map_err(|_| "UIA worker busy")?;
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender()?.send(Request::Unpin(reply)).map_err(|_| "UIA worker unavailable")?;
+    receiver.recv().map_err(|_| "UIA worker unavailable")
+}
+
+pub(super) fn invoke(request: TargetInvoke) -> Result<(), &'static str> {
+    if !request.valid() || std::env::var("AIRFLOW_ENABLE_UIA_INVOKE").as_deref() != Ok("1") {
+        return Err("native background invoke is disabled");
+    }
+    let _exclusive = READING.try_lock().map_err(|_| "UIA worker busy")?;
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender()?.send(Request::Invoke(request, reply)).map_err(|_| "UIA worker unavailable")?;
+    receiver.recv().map_err(|_| "UIA worker unavailable")?
 }
 
 pub(super) fn click(request: TargetClick) -> Result<(), &'static str> {
@@ -232,5 +377,24 @@ mod action_tests {
             focus: Target { hwnd: 1, pid: 2, focus_hwnd: 3, runtime_id: vec![4] },
             runtime_id: vec![5], bounds_physical: Rect { left: 10, top: 20, right: 30, bottom: 40 } };
         assert_eq!(click(request), Err("native desktop input is disabled"));
+    }
+
+    #[test]
+    fn pinned_invoke_rejects_changed_window_node_role_bounds_and_state() {
+        let window = PinnedWindow { hwnd: 1, frame_pid: 2, root_runtime_id: vec![3] };
+        let bounds = Rect { left: 10, top: 20, right: 30, bottom: 40 };
+        let request = TargetInvoke { generation: 1, window: window.clone(), runtime_id: vec![4],
+                                     bounds_physical: bounds };
+        let accepts = |window: &PinnedWindow, id: &[i32], bounds: Rect, role: i32, enabled, offscreen| {
+            matches_pinned_node(&request, window, id, bounds, role, enabled, offscreen)
+        };
+        assert!(accepts(&window, &[4], bounds, UIA_ButtonControlTypeId.0, true, false));
+        assert!(!accepts(&PinnedWindow { hwnd: 9, ..window.clone() }, &[4], bounds,
+                         UIA_ButtonControlTypeId.0, true, false));
+        assert!(!accepts(&window, &[5], bounds, UIA_ButtonControlTypeId.0, true, false));
+        assert!(!accepts(&window, &[4], Rect { right: 31, ..bounds }, UIA_ButtonControlTypeId.0, true, false));
+        assert!(!accepts(&window, &[4], bounds, 50004, true, false));
+        assert!(!accepts(&window, &[4], bounds, UIA_ButtonControlTypeId.0, false, false));
+        assert!(!accepts(&window, &[4], bounds, UIA_ButtonControlTypeId.0, true, true));
     }
 }

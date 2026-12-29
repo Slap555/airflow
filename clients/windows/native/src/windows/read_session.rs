@@ -84,7 +84,14 @@ impl Session {
     }
 
     pub fn new(automation: &IUIAutomation) -> Read<Self> {
-        let scope = read_scope::capture()?;
+        Self::with_scope(automation, read_scope::capture()?)
+    }
+
+    pub fn pinned(automation: &IUIAutomation, frame: HWND, pid: u32) -> Read<Self> {
+        Self::with_scope(automation, read_scope::capture_pinned(frame, pid)?)
+    }
+
+    fn with_scope(automation: &IUIAutomation, scope: Scope) -> Read<Self> {
         let automation = automation.clone();
         let walker = unsafe { automation.RawViewWalker() }.map_err(|error| Failure::com("raw_walker", error))?;
         let cache = unsafe { automation.CreateCacheRequest() }.map_err(|error| Failure::com("metadata_cache", error))?;
@@ -140,6 +147,20 @@ impl Session {
     }
 
     pub fn focused_path(&self) -> Read<(focus::Focused, Vec<IUIAutomationElement>)> {
+        if self.scope.pinned {
+            let root = self.from_handle(self.scope.frame)?;
+            let pid = self.verify_element(&root)?;
+            let runtime_id = focus::runtime_id(&root).map_err(|reason| Failure::new("pinned_root_id", reason))?;
+            let control_type = unsafe { root.CurrentControlType() }
+                .map_err(|error| Failure::com("pinned_root_role", error))?.0;
+            if control_type <= 0 {
+                return Err(Failure::new("pinned_root_role", "control_type_unknown"));
+            }
+            let target = Target { hwnd: self.scope.frame.0 as usize, focus_hwnd: self.scope.frame.0 as usize,
+                pid, runtime_id };
+            self.scope.verify_current()?;
+            return Ok((focus::Focused { target, control_type }, vec![root]));
+        }
         let deadline = Instant::now() + FOCUS_BUDGET;
         let root = self.from_handle(self.scope.frame)?;
         self.verify_element(&root)?;

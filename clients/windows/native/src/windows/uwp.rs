@@ -66,6 +66,11 @@ fn verify_pair(frame: ForegroundProcess, core: ForegroundProcess,
     verify(core.pid)
 }
 
+pub(super) fn verify_hosted_pair(frame: ForegroundProcess) -> Result<(), &'static str> {
+    verify_frame(frame)?;
+    verify_pair(frame, core_window(frame.hwnd)?, verify_process)
+}
+
 fn native_focus(frame: ForegroundProcess, core: ForegroundProcess) -> Result<HWND, &'static str> {
     let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
     unsafe { GetGUIThreadInfo(0, &mut info) }.map_err(|_| ERROR)?;
