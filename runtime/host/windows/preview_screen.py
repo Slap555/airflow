@@ -6,6 +6,7 @@ from runtime.snapshot import Element, Snapshot
 
 from .diagnostics import WindowsDiagnostics
 from .geometry import Geometry
+from .pinned import PinnedWindow
 from .schema import FocusTarget
 from .tree import ForegroundTree, TreeNode
 
@@ -74,9 +75,33 @@ def project_screen(tree: ForegroundTree, geometry: Geometry) -> PreviewScreen:
 class PreviewReader:
     def __init__(self, diagnostics: WindowsDiagnostics) -> None:
         self.diagnostics = diagnostics
+        self.pinned: PinnedWindow | None = None
+
+    def adopt(self, window: PinnedWindow) -> None:
+        """Use only the window whose root identity the native worker still confirms."""
+        tree = self.diagnostics.read_pinned_tree()
+        if tree.target.hwnd != window.hwnd or tree.nodes[0].runtime_id != window.root_runtime_id:
+            self.diagnostics.unpin_window()
+            raise OSError("pinned UI Automation root changed")
+        self.pinned = window
+
+    def unpin(self) -> None:
+        """Drop both local and native target identity when the voice session ends."""
+        if self.pinned is None:
+            return
+        self.pinned = None
+        self.diagnostics.unpin_window()
 
     def capture(self) -> PreviewScreen:
         """Read the redacted tree and geometry, checking the foreground again."""
+        if self.pinned is not None:
+            tree = self.diagnostics.read_pinned_tree()
+            geometry = self.diagnostics.read_pinned_geometry()
+            self.require_focus(tree.target)
+            if tree.nodes[0].runtime_id != self.pinned.root_runtime_id:
+                raise PermissionError("pinned UI Automation root changed")
+            return project_screen(tree, geometry)
+
         tree = self.diagnostics.read_tree()
         geometry = self.diagnostics.read_geometry()
         self.require_focus(tree.target)
@@ -84,6 +109,12 @@ class PreviewReader:
 
     def require_focus(self, target: FocusTarget) -> None:
         """Refuse a changed, elevated, password or unreadable foreground."""
+        if self.pinned is not None:
+            current = self.diagnostics.read_pinned_geometry().target
+            if current != target or current.hwnd != self.pinned.hwnd:
+                raise PermissionError("voice preview pinned window changed")
+            return
+
         if self.diagnostics.read_focused().target != target:
             raise PermissionError("voice preview foreground changed")
 

@@ -46,7 +46,8 @@ def test_bridge_decodes_a_native_object_into_a_dictionary() -> None:
     assert native.calls == [("screen.inspect", b'{"operation":"focused"}')]
 
 
-@pytest.mark.parametrize("operation", ["input.key", "input.text", "input.click", "input.target_click", "unknown"])
+@pytest.mark.parametrize("operation", ["input.key", "input.text", "input.click", "input.target_click",
+                                       "input.target_invoke", "unknown"])
 def test_diagnostic_bridge_refuses_active_or_unknown_operations_before_loading(operation: str) -> None:
     native = FakeNativeLibrary(bridge.STATUS_OK, b"true")
 
@@ -56,16 +57,25 @@ def test_diagnostic_bridge_refuses_active_or_unknown_operations_before_loading(o
     assert native.calls == []
 
 
-def test_explicit_environment_allows_only_targeted_click(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_explicit_environment_allows_only_verified_target_actions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
     native = FakeNativeLibrary(bridge.STATUS_OK, b"true")
     transport = FakeBridge(native)
 
     assert transport.call("input.target_click", {"generation": 7}) is True
+    assert transport.call("input.target_invoke", {"generation": 7}) is True
     with pytest.raises(PermissionError):
         transport.call("input.mouse", {})
 
-    assert native.calls == [("input.target_click", b'{"generation":7}')]
+    assert native.calls == [("input.target_click", b'{"generation":7}'),
+                            ("input.target_invoke", b'{"generation":7}')]
+
+
+def test_pinned_tree_reads_use_the_native_diagnostic_report() -> None:
+    native = FakeNativeLibrary(0, b'{"result":{"nodes":[]},"failure":null,"warnings":[]}')
+
+    assert FakeBridge(native).call("screen.pinned_tree", {}) == {"nodes": []}
+    assert native.calls == [("screen.inspect_pinned", b'{"operation":"tree"}')]
 
 
 def test_bridge_refuses_an_explicit_relative_library_path() -> None:

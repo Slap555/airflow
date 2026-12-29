@@ -19,6 +19,7 @@ from runtime.stopflag import StopFlag
 from transcription.langid import detect
 
 from .feedback import PreviewFailure, Reason, explain_microphone, model_step, observe
+from .catalog import spoken_open
 from .escape import NativeEscapeWatcher
 from .host import WindowsHost
 from .preview_audio import record
@@ -77,6 +78,15 @@ def select_target(actions: Sequence[Action]) -> int | None:
         return None
 
     return actions[0].target
+
+
+def select_open(actions: Sequence[Action]) -> str | None:
+    """Allow one explicit application opening with an optional terminal done."""
+    if not actions or len(actions) > 2 or actions[0].verb != "open_app" or not actions[0].text:
+        return None
+    if len(actions) == 2 and actions[1].line() != "done":
+        return None
+    return actions[0].text
 
 
 class PreviewCancelled(Exception):
@@ -198,6 +208,10 @@ class VoicePreview:
             elif not watcher.is_healthy:
                 failure = Reason.STOP_GUARD
             watcher.stop()
+            try:
+                self.host.preview_reader.unpin()
+            except OSError:
+                failure = Reason.UIA_FAILED
             with self._lock:
                 self.overlay.clear()
                 if failure is not None:
@@ -245,10 +259,18 @@ class VoicePreview:
         code = detect(text, list(LANGUAGES)) if language == "auto" else language
         from runtime.transcriptmask import HIDDEN_TEXT
         self.on_event("transcript", {"text": HIDDEN_TEXT, "lang": code})
+        if (opening := spoken_open(text, code)) is not None:
+            window = observe(lambda: self.host.apps.open(opening, text))
+            observe(lambda: self.host.preview_reader.adopt(window))
+            return
         model_step(lambda: selector.prime(screen.snapshot), Reason.SELECTOR)
         self._require_focus(screen)
         actions = model_step(lambda: list(selector.plan(code, text, screen.snapshot, [])), Reason.SELECTOR)
         self._require_focus(screen)
+        if (name := select_open(actions)) is not None:
+            window = observe(lambda: self.host.apps.open(name, text))
+            observe(lambda: self.host.preview_reader.adopt(window))
+            return
         self._show_target(screen, select_target(actions), wording, watcher)
 
     def _show_target(self, screen: PreviewScreen, target: int | None, wording: dict[str, str],
@@ -268,7 +290,8 @@ class VoicePreview:
         if will_click:
             self.wait(ACTION_PREVIEW_SECONDS, lambda: self._require_focus(screen))
             self._require_focus(screen)
-            observe(lambda: self.host.actions.click(screen, target, watcher.generation))
+            action = self.host.actions.invoke if self.host.preview_reader.pinned is not None else self.host.actions.click
+            observe(lambda: action(screen, target, watcher.generation))
             return
 
         self.wait(RESULT_SECONDS, lambda: self._require_focus(screen))

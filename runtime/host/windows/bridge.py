@@ -17,13 +17,15 @@ DIAGNOSTIC_OPERATIONS = frozenset({
     "system.version", "system.input_enabled", "screen.focused", "screen.tree", "screen.geometry",
     "screen.probe", "screen.inspect", "security.foreground",
     "guard.start", "guard.status", "guard.stop", "guard.stop_owned",
+    "screen.pin", "screen.unpin", "screen.pinned_tree", "screen.pinned_geometry", "screen.inspect_pinned",
 })
 
 
-SCREEN_READS = frozenset({"screen.focused", "screen.tree", "screen.geometry"})
+SCREEN_READS = frozenset({"screen.focused", "screen.tree", "screen.geometry",
+                          "screen.pinned_tree", "screen.pinned_geometry"})
 
 TEST_INPUT_OPERATIONS = frozenset({"guard.start_test", "input.key", "input.text", "input.mouse"})
-ACTION_OPERATIONS = frozenset({"input.target_click"})
+ACTION_OPERATIONS = frozenset({"input.target_click", "input.target_invoke"})
 
 
 class NativeCallError(OSError):
@@ -72,8 +74,11 @@ class Bridge:
             raise PermissionError("the Windows Python bridge permits diagnostics only")
 
         if operation in SCREEN_READS and not payload:
-            request = encode_request("screen.inspect", {"operation": operation.split(".")[1]})
-            status, answer = self._library().call("screen.inspect", request)
+            suffix = operation.split(".")[1]
+            pinned = suffix.startswith("pinned_")
+            request_operation = "screen.inspect_pinned" if pinned else "screen.inspect"
+            request = encode_request(request_operation, {"operation": suffix.removeprefix("pinned_")})
+            status, answer = self._library().call(request_operation, request)
             report = parse_report(decode_reply(status, answer))
             if report.failure is not None:
                 raise NativeCallError(1, report.failure)

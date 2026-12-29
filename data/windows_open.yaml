@@ -1,0 +1,10 @@
+en:
+  calculator: ["open calculator", "open the calculator", "launch calculator"]
+  notepad: ["open notepad", "launch notepad"]
+  edge: ["open edge", "open microsoft edge", "launch edge"]
+  explorer: ["open file explorer", "open explorer", "launch file explorer"]
+es:
+  calculadora: ["abre la calculadora", "abrí la calculadora", "abrir la calculadora", "abre calculadora"]
+  bloc de notas: ["abre el bloc de notas", "abrí el bloc de notas", "abrir el bloc de notas"]
+  edge: ["abre edge", "abrí edge", "abre microsoft edge", "abrí microsoft edge"]
+  explorador: ["abre el explorador", "abrí el explorador", "abre el explorador de archivos"]
