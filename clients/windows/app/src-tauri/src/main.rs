@@ -2,20 +2,32 @@
 
 mod connection;
 mod status;
+mod tray;
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 
 use connection::Connection;
 use status::{Phase, Status};
 use tauri::{Manager, State};
 
 #[derive(Default)]
-struct Core(Mutex<Option<Connection>>);
+struct Core {
+    connection: Mutex<Option<Connection>>,
+    closing: AtomicBool,
+}
 
 impl Core {
+    fn snapshot(&self) -> Result<Status, &'static str> {
+        let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
+        match current.as_mut() {
+            Some(connection) => connection.snapshot(),
+            None => Ok(Status::new(Phase::Disconnected)),
+        }
+    }
+
     fn close(&self) -> Result<(), &'static str> {
-        let mut current = self.0.lock().map_err(|_| "Core connection unavailable.")?;
+        let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
         if let Some(mut connection) = current.take() {
             connection.shutdown();
         }
@@ -25,7 +37,10 @@ impl Core {
 
 #[tauri::command]
 async fn connect_core(core: State<'_, Core>) -> Result<Status, &'static str> {
-    let mut current = core.0.lock().map_err(|_| "Core connection unavailable.")?;
+    let mut current = core.connection.lock().map_err(|_| "Core connection unavailable.")?;
+    if core.closing.load(Ordering::Acquire) {
+        return Err("Airflow is exiting.");
+    }
     if current.is_some() {
         return Err("Disconnect the previous core session first.");
     }
@@ -49,16 +64,12 @@ fn configured_payload() -> Result<PathBuf, &'static str> {
 
 #[tauri::command]
 async fn core_status(core: State<'_, Core>) -> Result<Status, &'static str> {
-    let mut current = core.0.lock().map_err(|_| "Core connection unavailable.")?;
-    match current.as_mut() {
-        Some(connection) => connection.snapshot(),
-        None => Ok(Status::new(Phase::Disconnected)),
-    }
+    core.snapshot()
 }
 
 #[tauri::command]
 async fn check_permissions(core: State<'_, Core>) -> Result<(), &'static str> {
-    let mut current = core.0.lock().map_err(|_| "Core connection unavailable.")?;
+    let mut current = core.connection.lock().map_err(|_| "Core connection unavailable.")?;
     current.as_mut().ok_or("Connect the core first.")?.check_permissions()
 }
 
@@ -70,6 +81,15 @@ async fn disconnect_core(core: State<'_, Core>) -> Result<(), &'static str> {
 fn main() {
     tauri::Builder::default()
         .manage(Core::default())
+        .setup(|app| { tray::install(app)?; Ok(()) })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             connect_core, core_status, check_permissions, disconnect_core
         ])
@@ -77,7 +97,9 @@ fn main() {
         .expect("initialize Airflow")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
-                let _ = app.state::<Core>().close();
+                let core = app.state::<Core>();
+                core.closing.store(true, Ordering::Release);
+                let _ = core.close();
             }
         });
 }

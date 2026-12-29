@@ -89,3 +89,10 @@ trained Qwen selector and prefilter packs is still a separate required check.
 The full engine host readiness gate, credential UI, provider connection,
 settings writes, overlay, capture, hotkeys, tray, and installer are not enabled
 in this scaffold. DirectML remains deferred.
+
+### Tray lifecycle
+
+Closing the settings window hides it instead of disconnecting the core. Use the
+Airflow notification-area icon to reopen or hide settings. The disabled status
+menu item reports the current verified connection phase, even with settings
+hidden. Select **Exit Airflow** to send quit, release the child transport and exit.

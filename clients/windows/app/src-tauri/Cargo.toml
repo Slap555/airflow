@@ -15,7 +15,7 @@ tauri-build = "2"
 airflow-wire = { path = "../../wire" }
 airflow-transport = { path = "../../transport" }
 serde = { version = "1", features = ["derive"] }
-tauri = "2"
+tauri = { version = "2", features = ["tray-icon"] }
 
 [dev-dependencies]
 serde_json = "1"
