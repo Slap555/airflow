@@ -1,5 +1,7 @@
 // The native bridge serializes these views from airflow-wire's decoded v1 records.
 // They are not an independent JSON Lines parser.
+import type { VoiceFeedback } from "./voicecopy";
+
 export type Phase = "disconnected" | "connecting" | "ready" | "failed";
 export type PermissionState = "granted" | "denied" | "unknown";
 
@@ -56,7 +58,7 @@ export interface Permissions {
 export interface CoreStatus {
   phase: Phase;
   voice_active: boolean;
-  voice_state: "loading" | "listening" | "thinking" | "acting" | "idle" | "stopped" | null;
+  voice: VoiceFeedback;
   ready: Ready | null;
   permissions: Permissions | null;
   error: string | null;

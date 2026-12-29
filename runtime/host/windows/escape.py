@@ -21,6 +21,7 @@ class NativeEscapeWatcher:
         self._on_stop = on_stop
         self._generation: int | None = None
         self._healthy = False
+        self.escape_detected = False
         self._exit = threading.Event()
         self._poll_lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -77,6 +78,7 @@ class NativeEscapeWatcher:
                     self._lose()
                 return
 
+            self.escape_detected = True
             self._lose()
         if self._on_stop is not None:
             self._on_stop()

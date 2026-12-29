@@ -99,7 +99,6 @@ const pairs = {
   voiceHint: ["Switch to the target window after starting. Speak when prompted. Airflow only suggests a control; double Escape or Cancel stops the preview.", "Cambiá a la ventana objetivo al iniciar. Hablá cuando se indique. Airflow solo sugiere un control; doble Escape o Cancelar detiene la vista previa."],
   startVoice: ["Start local voice preview", "Iniciar vista previa local de voz"],
   stopVoice: ["Cancel preview", "Cancelar vista previa"],
-  voiceActive: ["Voice preview in progress", "Vista previa de voz en curso"],
   clear: ["Clear", "Borrar"],
 } as const;
 

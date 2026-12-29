@@ -7,6 +7,8 @@ import numpy as np
 from runtime.audio import CHUNK, SR, InputStream, Mic
 from runtime.host import devices
 
+from .feedback import PreviewFailure, Reason
+
 CAPTURE_SECONDS = 6
 CHECK_INTERVAL_CHUNKS = 5
 MINIMUM_LOUD_CHUNKS = 3
@@ -54,7 +56,10 @@ def _open_native_rate(capture: Callable[[np.ndarray], None]) -> InputStream:
     import sounddevice
 
     if devices.is_microphone_access_denied():
-        raise PermissionError("microphone access is denied")
+        raise PreviewFailure(Reason.MICROPHONE_DENIED)
+
+    if sounddevice.default.device[0] < 0:
+        raise PreviewFailure(Reason.NO_MICROPHONE)
 
     rate = int(sounddevice.query_devices(kind="input")["default_samplerate"])
     if not 8000 <= rate <= 192000:

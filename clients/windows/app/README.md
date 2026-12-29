@@ -242,3 +242,17 @@ engine capabilities. Only implemented settings pages are shown. The
 overlay uses the original orange rounded ring, 1.5 point stroke, halo and
 13.5 point semibold dark labels. No simulated live conversation or
 confirmation UI is introduced.
+
+### Voice feedback
+
+The existing Screen card keeps the latest read-only voice result until the
+next explicit preview. A nonactivating, click-through status bubble uses
+the original Airflow typography, warm ink and waveform dimensions while
+settings is hidden. It shows a six-second countdown from the listening
+event (an estimate, not a sample clock), loading, processing, success,
+cancellation or a localized error. The terminal bubble is timed, while
+the settings card retains the result. Stops from the physical observer
+are distinguished from the Cancel button; unreadable tokens, missing
+devices, model failures and lost guard health are not reported as Escape.
+Only fixed reason codes cross the status boundary; no exception messages,
+UIA labels or raw transcription are exposed in the feedback.

@@ -8,8 +8,10 @@ import { Sidebar, type Page } from "./sidebar";
 import { Locale, useCopy, type Copy } from "./copy";
 import { Icon } from "./icons";
 import { core } from "./bridge";
+import { VoicePanel } from "./voice";
 import "./font.css";
 import "./style.css";
+import "./voice.css";
 
 type Session = ReturnType<typeof useCoreSession>;
 const HINTS: Record<Page, Copy> = {
@@ -58,14 +60,10 @@ function Settings({ session }: { session: Session }) {
             onSave={(changes, consent) => void session.perform(() => core.settingsSet(changes, consent))} />}
       {(page === "general" || page === "privacy") && <PermissionsPanel permissions={status.permissions}
         onCheck={session.checkPermissions} disabled={status.phase !== "ready" || busy} />}
-      {page === "screen" && <section className="panel">
-        <h2>{t("voicePreview")}</h2><p>{t("voiceHint")}</p>
-        {status.voice_active && <p role="status">{t("voiceActive")}</p>}
-        <div className="button-row">
-          <button disabled={busy || status.phase !== "ready"} onClick={() => void session.perform(core.startVoicePreview)}>{t("startVoice")}</button>
-          <button className="secondary" disabled={!status.voice_active} onClick={() => void session.perform(core.stopVoicePreview)}>{t("stopVoice")}</button>
-        </div>
-      </section>}
+      {page === "screen" && <VoicePanel feedback={status.voice} active={status.voice_active}
+        disabled={busy || status.phase !== "ready"}
+        onStart={() => void session.perform(core.startVoicePreview)}
+        onStop={() => void session.perform(core.stopVoicePreview)} />}
       {page === "screen" && <section className="panel overlay-preview">
         <h2>{t("overlay")}</h2><p>{t("overlayHint")}</p>
         <div className="button-row">

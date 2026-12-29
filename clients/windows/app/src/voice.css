@@ -1,0 +1,8 @@
+/* AirflowUI Design.TypeSize, Design.Space and PanelDesign wave dimensions. */
+.voice-wave { display: inline-flex; align-items: center; justify-content: center; gap: 3px; width: 32px; height: 28px; color: var(--accent, #E8742A); flex-shrink: 0; }
+.voice-wave i { background: currentColor; width: 4px; height: 20px; border-radius: 2px; animation: voice-wave 1s ease-in-out infinite alternate; }
+.voice-wave i:nth-child(1), .voice-wave i:nth-child(5) { height: 10px; opacity: .55; }
+.voice-wave i:nth-child(2), .voice-wave i:nth-child(4) { animation-delay: -.4s; height: 16px; opacity: .8; }
+.voice-wave i:nth-child(3) { animation-delay: -.7s; height: 28px; }
+@keyframes voice-wave { from { transform: scaleY(.4); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { .voice-wave i { animation: none; } }

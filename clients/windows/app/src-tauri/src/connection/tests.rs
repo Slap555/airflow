@@ -190,7 +190,7 @@ fn voice_preview_uses_existing_start_stop_and_blocks_late_marks() {
     assert!(connection.check_permissions().is_err());
 
     events.send(br#"{"v":1,"type":"state","value":"listening"}"#.to_vec()).unwrap();
-    wait_for(&mut connection, |status| status.voice_state == Some(airflow_wire::CoreState::Listening));
+    wait_for(&mut connection, |status| status.voice.stage == crate::voice::Stage::Listening);
     let ring = br#"{"v":1,"type":"overlay","op":"ring","frame":[80,80,160,40],"label":"","ms":8000}"#;
     events.send(ring.to_vec()).unwrap();
     wait_for(&mut connection, |status| !status.marks.active(Instant::now()).is_empty());
@@ -202,6 +202,36 @@ fn voice_preview_uses_existing_start_stop_and_blocks_late_marks() {
     events.send(br#"{"v":1,"type":"state","value":"stopped"}"#.to_vec()).unwrap();
     let stopped = wait_for(&mut connection, |status| !status.voice_active);
     assert!(stopped.marks.active(Instant::now()).is_empty());
+    assert_eq!(stopped.voice.reason, Some(crate::voice::Reason::Manual));
     drop(events);
     connection.shutdown();
+}
+
+#[test]
+fn preview_feedback_is_persistent_and_redacts_error_content() {
+    use crate::voice::{Reason, Stage};
+
+    let mut status = Status::new(Phase::Connecting);
+    status.receive(&fixture("ready"));
+    assert_eq!(status.voice.stage, Stage::Idle);
+    status.begin_voice().unwrap();
+    status.receive(br#"{"v":1,"type":"state","value":"listening"}"#);
+    assert_eq!(status.voice.stage, Stage::Listening);
+    status.receive(br#"{"v":1,"type":"state","value":"thinking"}"#);
+    assert_eq!(status.voice.stage, Stage::Processing);
+    status.receive(br#"{"v":1,"type":"overlay","op":"ring","frame":[80,80,160,40],"ms":8000}"#);
+    status.receive(br#"{"v":1,"type":"state","value":"idle"}"#);
+    assert_eq!(status.voice.stage, Stage::Success);
+    assert!(!status.voice_active);
+
+    status.begin_voice().unwrap();
+    status.receive(br#"{"v":1,"type":"error","message":"private transcript","reason":"windows_preview_uia_rejected","fatal":false}"#);
+    status.receive(br#"{"v":1,"type":"state","value":"idle","failed":true}"#);
+    assert_eq!(status.voice.stage, Stage::Error);
+    assert_eq!(status.voice.reason, Some(Reason::UiaRejected));
+    assert!(!serde_json::to_string(&status).unwrap().contains("private transcript"));
+
+    status.begin_voice().unwrap();
+    status.receive(br#"{"v":1,"type":"state","value":"stopped"}"#);
+    assert_eq!(status.voice.reason, Some(Reason::Escape));
 }

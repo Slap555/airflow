@@ -5,6 +5,7 @@ mod overlay;
 mod preferences;
 mod status;
 mod tray;
+mod voice;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
@@ -45,6 +46,14 @@ impl Core {
         main.hide().map_err(|_| "Could not hide settings before listening.")?;
         let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
         current.as_mut().ok_or("Connect the core first.")?.start_voice()
+    }
+
+    fn overlay_failed(&self) -> Result<(), &'static str> {
+        let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
+        if let Some(connection) = current.as_mut() {
+            connection.overlay_failed()?;
+        }
+        Ok(())
     }
 
     fn stop_voice(&self) -> Result<(), &'static str> {

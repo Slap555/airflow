@@ -8,13 +8,20 @@ use airflow_wire::{Frame, Note, Overlay, Ring};
 use serde::Serialize;
 use tauri::{App, AppHandle, Manager, State};
 
-use crate::Core;
+use crate::{Core, voice::Feedback};
 pub use marks::Marks;
 pub use native::prepare_thread;
+
+#[derive(Clone, Serialize)]
+struct VoiceIndicator {
+    feedback: Feedback,
+    spanish: Option<bool>,
+}
 
 #[derive(Clone, Default, Serialize)]
 pub struct View {
     marks: Vec<marks::Mark>,
+    voice: Option<VoiceIndicator>,
     capture_excluded: bool,
     error: Option<&'static str>,
 }
@@ -44,7 +51,7 @@ pub fn preview_overlay(app: AppHandle, display: State<'_, Display>) -> Result<()
         frame: Some(Frame([80.0, 80.0, 160.0, 48.0])), ms: Some(8000.0),
     }), now);
     *display.preview.lock().map_err(|_| "Overlay unavailable.")? = preview.clone();
-    refresh(&app, preview.active(now))
+    refresh(&app, preview.active(now), None)
 }
 
 #[tauri::command]
@@ -52,7 +59,7 @@ pub fn clear_overlay(app: AppHandle, display: State<'_, Display>, core: State<'_
     *display.preview.lock().map_err(|_| "Overlay unavailable.")? = Marks::default();
     core.clear_marks()?;
     display.revision.fetch_add(1, Ordering::AcqRel);
-    refresh(&app, Vec::new())
+    refresh(&app, Vec::new(), None)
 }
 
 pub fn install(app: &App) {
@@ -64,8 +71,16 @@ pub fn install(app: &App) {
         let display = handle.state::<Display>();
         if !display.queued.swap(true, Ordering::AcqRel) {
             let revision = display.revision.load(Ordering::Acquire);
-            let core_marks = handle.state::<Core>().snapshot()
-                .map(|status| status.marks).unwrap_or_default();
+            let snapshot = handle.state::<Core>().snapshot().ok();
+            let voice = snapshot.as_ref().and_then(|status| {
+                status.voice.is_visible(status.voice_active, Instant::now()).then(|| VoiceIndicator {
+                    feedback: status.voice.clone(),
+                    spanish: status.ready.as_ref().and_then(|ready| match ready.settings.language.as_str() {
+                        "es" => Some(true), "en" => Some(false), _ => None,
+                    }),
+                })
+            });
+            let core_marks = snapshot.map(|status| status.marks).unwrap_or_default();
             let main = handle.clone();
             if handle.run_on_main_thread(move || {
                 let display = main.state::<Display>();
@@ -75,7 +90,9 @@ pub fn install(app: &App) {
                 if let Ok(preview) = display.preview.lock() {
                     marks.extend(preview.active(Instant::now()));
                 }
-                let _ = refresh(&main, marks);
+                if refresh(&main, marks, voice).is_err() {
+                    let _ = main.state::<Core>().overlay_failed();
+                }
                 display.queued.store(false, Ordering::Release);
             }).is_err() {
                 break;
@@ -85,22 +102,26 @@ pub fn install(app: &App) {
     });
 }
 
-fn refresh(app: &AppHandle, marks: Vec<marks::Mark>) -> Result<(), &'static str> {
+fn refresh(app: &AppHandle, marks: Vec<marks::Mark>, voice: Option<VoiceIndicator>) -> Result<(), &'static str> {
     let window = app.get_webview_window("overlay").ok_or("Overlay window unavailable.")?;
     let display = app.state::<Display>();
     let mut view = display.view.lock().map_err(|_| "Overlay unavailable.")?;
-    if marks.is_empty() {
-        if !view.marks.is_empty() || view.error.is_some() {
+    if marks.is_empty() && voice.is_none() {
+        if !view.marks.is_empty() || view.voice.is_some() || view.error.is_some() {
             native::visibility(&window, false)?;
         }
         *view = View::default();
         return Ok(());
     }
     let result = native::place(&window).and_then(|screen| {
+        let had_ring = marks.iter().any(|mark| mark.shape == "box");
         let marks: Vec<_> = marks.into_iter()
             .filter_map(|mark| mark.normalize(screen.width, screen.height)).collect();
-        native::visibility(&window, !marks.is_empty())?;
-        Ok(View { marks, capture_excluded: screen.capture_excluded, error: None })
+        if voice.is_some() && had_ring && !marks.iter().any(|mark| mark.shape == "box") {
+            return Err("Voice preview ring is outside the verified display.");
+        }
+        native::visibility(&window, !marks.is_empty() || voice.is_some())?;
+        Ok(View { marks, voice, capture_excluded: screen.capture_excluded, error: None })
     });
     match result {
         Ok(next) => { *view = next; Ok(()) }

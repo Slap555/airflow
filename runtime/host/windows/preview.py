@@ -11,12 +11,14 @@ import yaml
 
 from runtime import lang, models
 from runtime.actions import Action
+from runtime.audio import MicrophoneUnavailable
 from runtime.host.locale import system_language_tags
 from runtime.overlaybridge import OverlayBridge
 from runtime.snapshot import Snapshot
 from runtime.stopflag import StopFlag
 from transcription.langid import detect
 
+from .feedback import PreviewFailure, Reason, explain_microphone, model_step, observe
 from .host import WindowsHost
 from .preview_audio import record
 from .preview_screen import PreviewScreen
@@ -98,6 +100,7 @@ class VoicePreview:
         self._thread: threading.Thread | None = None
         self._models: tuple[Speech, Selector] | None = None
         self._closed = False
+        self._requested_stop = False
 
     def build(self) -> None:
         """Refuse the server's desktop-oriented typed-command path."""
@@ -111,10 +114,13 @@ class VoicePreview:
             if self._thread is not None and self._thread.is_alive():
                 if not self.stop_flag.is_set():
                     return
-                raise PermissionError("a Windows voice preview is still stopping")
+                self._report(Reason.BUSY)
+                return
             if self.language not in ("auto", *LANGUAGES):
-                raise ValueError("choose English, Spanish or automatic language for voice preview")
+                self._report(Reason.LANGUAGE)
+                return
 
+            self._requested_stop = False
             self.stop_flag.clear()
             self._thread = threading.Thread(target=self._run, args=(self.language,),
                                             name="airflow-windows-preview", daemon=True)
@@ -128,6 +134,7 @@ class VoicePreview:
 
     def stop(self) -> None:
         """Cancel the preview and withdraw any visible mark."""
+        self._requested_stop = True
         self.stop_flag.set()
         with self._lock:
             self.overlay.clear()
@@ -151,41 +158,51 @@ class VoicePreview:
             self.overlay.clear()
             self.overlay.note(message, ms=seconds * 1000)
 
+    def _report(self, reason: Reason) -> None:
+        self.on_event("error", {"message": "Windows voice preview could not finish", "reason": reason.value})
+
     def _run(self, language: str) -> None:
         watcher = self.host.guards.escape_watcher(self.stop_flag, on_stop=self.stop)
-        failed = False
+        failure = None
         try:
             wording = _copy(language)
             if not watcher.start():
-                failed = True
-                self.on_event("error", {"message": "Windows voice preview requires the native stop observer"})
-                return
+                raise PreviewFailure(Reason.STOP_GUARD)
             self._check()
             self.on_event("state", {"value": "loading"})
             self._note(wording["loading"], 120)
             if self._models is None:
-                self._models = self.load()
+                self._models = model_step(self.load, Reason.MODEL_LOAD)
 
             self._check()
             self._note(wording["focus"], FOCUS_DELAY_SECONDS)
             self.wait(FOCUS_DELAY_SECONDS, self._check)
-            screen = self.host.preview_reader.capture()
+            screen = observe(self.host.preview_reader.capture)
             self._listen(screen, language, wording)
         except PreviewCancelled:
             pass
-        except Exception as error:  # noqa: BLE001  native/model failure cannot reveal audio, labels or paths
-            failed = not self.stop_flag.is_set()
-            if failed:
-                self.on_event("error", {"message": f"Windows voice preview failed ({type(error).__name__})"})
+        except PreviewFailure as error:
+            failure = error.reason
+        except MicrophoneUnavailable as error:
+            failure = explain_microphone(error).reason
+        except Exception:  # noqa: BLE001  raw exceptions may carry audio, labels or paths
+            failure = Reason.UNKNOWN
         finally:
+            escaped = watcher.escape_detected
+            if escaped or self._requested_stop:
+                failure = None
+            elif not watcher.is_healthy:
+                failure = Reason.STOP_GUARD
             watcher.stop()
             with self._lock:
                 self.overlay.clear()
-                self.on_event("state", {"value": "idle", "failed": failed})
+                if failure is not None:
+                    self._report(failure)
+                self.on_event("state", {"value": "stopped" if escaped else "idle", "failed": failure is not None})
 
     def _require_focus(self, screen: PreviewScreen) -> None:
         self._check()
-        self.host.preview_reader.require_focus(screen.tree.target)
+        observe(lambda: self.host.preview_reader.require_focus(screen.tree.target))
 
     def _listen(self, screen: PreviewScreen, language: str, wording: dict[str, str]) -> None:
         speech, selector = self._models
@@ -194,16 +211,14 @@ class VoicePreview:
         audio = self.capture(lambda: self._require_focus(screen))
         self._require_focus(screen)
         if audio.size == 0:
-            self._finish_note(wording["no_speech"], screen)
-            return
+            raise PreviewFailure(Reason.NO_SPEECH)
 
         self.on_event("state", {"value": "thinking"})
         self._note(wording["thinking"], 120)
-        text = speech.transcribe(audio, language)
+        text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
         self._require_focus(screen)
         if not text.strip():
-            self._finish_note(wording["no_speech"], screen)
-            return
+            raise PreviewFailure(Reason.NO_SPEECH)
 
         from runtime.hush import is_stop_phrase
         if is_stop_phrase(text):
@@ -213,22 +228,17 @@ class VoicePreview:
         code = detect(text, list(LANGUAGES)) if language == "auto" else language
         from runtime.transcriptmask import HIDDEN_TEXT
         self.on_event("transcript", {"text": HIDDEN_TEXT, "lang": code})
-        selector.prime(screen.snapshot)
+        model_step(lambda: selector.prime(screen.snapshot), Reason.SELECTOR)
         self._require_focus(screen)
-        actions = list(selector.plan(code, text, screen.snapshot, []))
+        actions = model_step(lambda: list(selector.plan(code, text, screen.snapshot, [])), Reason.SELECTOR)
         self._require_focus(screen)
         self._show_target(screen, select_target(actions), wording)
 
-    def _finish_note(self, message: str, screen: PreviewScreen) -> None:
-        self._note(message, RESULT_SECONDS)
-        self.wait(RESULT_SECONDS, lambda: self._require_focus(screen))
-
     def _show_target(self, screen: PreviewScreen, target: int | None, wording: dict[str, str]) -> None:
         if target is None:
-            self._finish_note(wording["no_target"], screen)
-            return
+            raise PreviewFailure(Reason.NO_TARGET)
 
-        frame = self.host.preview_reader.confirm(screen, target)
+        frame = observe(lambda: self.host.preview_reader.confirm(screen, target))
         with self._lock:
             self._check()
             self.overlay.clear()

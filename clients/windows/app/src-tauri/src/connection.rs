@@ -55,6 +55,7 @@ impl Connection {
                 status.fail("The core did not answer hello in time.");
             }
             status.expire();
+            status.voice.update(Instant::now());
             status.clone()
         };
 
@@ -117,6 +118,12 @@ impl Connection {
         if active {
             self.send(Command::Stop)?;
         }
+        Ok(())
+    }
+
+    pub fn overlay_failed(&mut self) -> Result<(), &'static str> {
+        let active = self.status.lock().map_err(|_| UNAVAILABLE)?.overlay_failed();
+        if active { self.send(Command::Stop)?; }
         Ok(())
     }
 

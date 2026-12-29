@@ -1,13 +1,28 @@
 import { invoke } from "@tauri-apps/api/core";
 import "./font.css";
 import "./overlay.css";
+import "./voice.css";
+import { voiceCountdown, voiceMessage, type VoiceFeedback } from "./voicecopy";
 
 type Frame = [number, number, number, number];
 type Mark = { shape: string; frame: Frame | null; label: string };
-type View = { marks: Mark[]; capture_excluded: boolean; error: string | null };
+type VoiceIndicator = { feedback: VoiceFeedback; spanish: boolean | null };
+type View = { voice: VoiceIndicator | null; marks: Mark[]; capture_excluded: boolean; error: string | null };
 
 const canvas = document.querySelector<HTMLCanvasElement>("#marks")!;
 const context = canvas.getContext("2d")!;
+const voice = document.querySelector<HTMLDivElement>("#voice-state")!;
+const voiceText = document.querySelector<HTMLSpanElement>("#voice-text")!;
+const voiceTime = document.querySelector<HTMLSpanElement>("#voice-time")!;
+
+function renderVoice(indicator: VoiceIndicator | null) {
+  voice.hidden = !indicator;
+  if (!indicator) return;
+  const { feedback, spanish } = indicator;
+  voice.dataset.stage = feedback.stage;
+  voiceText.textContent = voiceMessage(feedback, spanish ?? navigator.language.startsWith("es"));
+  voiceTime.textContent = voiceCountdown(feedback);
+}
 
 // Design.swift, Geometry.swift and Marks/Annotation.swift.
 const accent = "#E8742A";
@@ -139,8 +154,10 @@ async function poll() {
   try {
     const view = await invoke<View>("overlay_view");
     render(view.error ? [] : view.marks);
+    renderVoice(view.error ? null : view.voice);
   } catch {
     render([]);
+    renderVoice(null);
   } finally {
     setTimeout(poll, 100);
   }

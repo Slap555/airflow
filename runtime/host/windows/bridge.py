@@ -20,6 +20,12 @@ DIAGNOSTIC_OPERATIONS = frozenset({
 TEST_INPUT_OPERATIONS = frozenset({"guard.start_test", "input.key", "input.text", "input.mouse"})
 
 
+class NativeCallError(OSError):
+    def __init__(self, status: int) -> None:
+        self.status = status
+        super().__init__(f"the native Airflow call failed with status {status}")
+
+
 class _Reply(ctypes.Structure):
     _fields_ = [("data", ctypes.POINTER(ctypes.c_uint8)), ("length", ctypes.c_size_t)]
 
@@ -163,7 +169,7 @@ def encode_request(operation: str, payload: dict[str, object]) -> bytes:
 def decode_reply(status: int, answer: bytes) -> object:
     """Decode the native reply, raising OSError for a failed or malformed call."""
     if status != STATUS_OK:
-        raise OSError(f"the native Airflow call failed with status {status}")
+        raise NativeCallError(status)
 
     if len(answer) > MAXIMUM_MESSAGE_BYTES:
         raise OSError("the native reply is larger than the native message limit")

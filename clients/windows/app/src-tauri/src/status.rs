@@ -1,7 +1,8 @@
 use std::time::{Duration, Instant};
 
-use airflow_wire::{CoreState, Event, Models, Permissions, Ready, WireError, decode_event};
+use airflow_wire::{Event, Overlay, Models, Permissions, Ready, WireError, decode_event};
 use serde::Serialize;
+use crate::voice::{Feedback, Reason};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,7 +33,7 @@ pub struct Status {
     pub marks: crate::overlay::Marks,
     pub pending: Option<Request>,
     pub voice_active: bool,
-    pub voice_state: Option<CoreState>,
+    pub voice: Feedback,
     #[serde(skip)]
     voice_cancelled: bool,
     #[serde(skip)]
@@ -41,7 +42,7 @@ pub struct Status {
 
 impl Status {
     pub fn new(phase: Phase) -> Self {
-        Self { phase, ready: None, permissions: None, error: None, models: None, pending: None, voice_active: false, voice_state: None, voice_cancelled: false, request_deadline: None, marks: crate::overlay::Marks::default() }
+        Self { phase, ready: None, permissions: None, error: None, models: None, pending: None, voice_active: false, voice: Feedback::default(), voice_cancelled: false, request_deadline: None, marks: crate::overlay::Marks::default() }
     }
 
     pub fn fail(&mut self, reason: &'static str) {
@@ -68,7 +69,7 @@ impl Status {
         }
         self.error = None;
         self.voice_active = true;
-        self.voice_state = Some(CoreState::Loading);
+        self.voice.begin();
         self.voice_cancelled = false;
         self.marks = crate::overlay::Marks::default();
         Ok(())
@@ -78,6 +79,17 @@ impl Status {
         if !self.voice_active {
             return false;
         }
+        self.voice_cancelled = true;
+        self.voice.cancel(Reason::Manual, Instant::now());
+        self.marks = crate::overlay::Marks::default();
+        true
+    }
+
+    pub fn overlay_failed(&mut self) -> bool {
+        if !self.voice_active || self.voice_cancelled {
+            return false;
+        }
+        self.voice.fail(Some("windows_preview_overlay"), Instant::now());
         self.voice_cancelled = true;
         self.marks = crate::overlay::Marks::default();
         true
@@ -140,14 +152,28 @@ impl Status {
                 }
             }
             Event::State(activity) if self.voice_active => {
-                self.voice_state = Some(activity.value);
-                if matches!(activity.value, CoreState::Idle | CoreState::Stopped) {
+                if self.voice.receive(activity.value, activity.failed == Some(true), Instant::now()) {
+                    if self.voice.stage == crate::voice::Stage::Cancelled { self.voice_cancelled = true; }
                     self.voice_active = false;
                     self.marks = crate::overlay::Marks::default();
                 }
             }
-            Event::Overlay(overlay) if self.phase == Phase::Ready && !self.voice_cancelled =>
-                self.marks.apply(overlay, Instant::now()),
+            Event::Overlay(overlay) if self.phase == Phase::Ready && !self.voice_cancelled => {
+                let now = Instant::now();
+                let ring = matches!(&overlay, Overlay::Ring(_));
+                self.marks.apply(overlay, now);
+                if ring && self.voice_active && self.marks.active(now).iter().any(|mark| mark.shape == "box") {
+                    self.voice.success(now);
+                }
+            }
+            Event::Error(failure) if !failure.fatal && self.voice_active => {
+                if !self.voice_cancelled {
+                    self.voice.fail(failure.reason.as_deref(), Instant::now());
+                }
+                self.voice_active = false;
+                self.voice_cancelled = true;
+                self.marks = crate::overlay::Marks::default();
+            }
             Event::Error(failure) if !failure.fatal && self.phase == Phase::Ready => {
                 self.pending = None;
                 self.request_deadline = None;

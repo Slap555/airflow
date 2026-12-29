@@ -116,6 +116,8 @@ class Watcher:
     def __init__(self, can_start: bool) -> None:
         self.can_start = can_start
         self.stopped = False
+        self.escape_detected = False
+        self.is_healthy = can_start
 
     def start(self) -> bool:
         return self.can_start
@@ -201,6 +203,8 @@ def test_voice_preview_refuses_stale_target_silence_or_unavailable_hook(case: st
     records, events = run_preview(host, selector, audio)
     assert not any(isinstance(record, wire.Overlay) and record.op == "ring" for record in records)
     assert events[-1][0] == "state"
+    reason = {"changed": "focus_changed", "no_speech": "no_speech", "guard": "stop_guard"}[case]
+    assert any(kind == "error" and data["reason"] == "windows_preview_" + reason for kind, data in events)
     if case != "changed":
         assert not selector.requests
 
@@ -261,3 +265,24 @@ def test_server_start_sends_preview_over_the_existing_wire() -> None:
     assert all("Press Save" not in str(event) for event in events)
     server._handle('{"v":1,"type":"stop"}')
     assert services[0].stop_flag.is_set()
+
+
+def test_verified_escape_reports_stopped_and_never_shows_a_result() -> None:
+    host = Host()
+    selector = Selector(host)
+    records, events = [], []
+
+    def capture(check):
+        host.watcher.escape_detected = True
+        preview.stop()
+        check()
+
+    preview = VoicePreview(host, OverlayBridge(records.append), lambda kind, data: events.append((kind, data)),
+                           language="en", load=lambda: (Speech(), selector),
+                           capture=capture, wait=immediate_wait)
+    preview.start()
+    preview._thread.join(2)
+    assert not preview._thread.is_alive()
+    assert events[-1] == ("state", {"value": "stopped", "failed": False})
+    assert not selector.requests
+    assert not any(isinstance(record, wire.Overlay) and record.op == "ring" for record in records)
