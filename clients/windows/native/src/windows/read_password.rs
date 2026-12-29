@@ -118,15 +118,15 @@ fn is_editable_value(element: &IUIAutomationElement) -> Read<bool> {
 }
 
 fn verify_unknown(
-    control_type: i32, variant_type: u16, unsupported: bool, editable: impl FnOnce() -> Read<bool>,
+    control_type: i32, variant_type: u16, unsupported: bool, editability: impl FnOnce() -> Read<Option<&'static str>>,
 ) -> Read<()> {
     if unsupported && non_input_role(control_type) {
-        let editable = editable().map_err(|failure| failure.password_metadata(Some(control_type), variant_type))?;
-        if !editable {
-            return Ok(());
+        let reason = editability().map_err(|failure| failure.password_metadata(Some(control_type), variant_type))?;
+        if let Some(reason) = reason {
+            return Err(Failure::new("password_editability", reason)
+                .password_metadata(Some(control_type), variant_type));
         }
-        return Err(Failure::new("password_editability", "password_state_unknown")
-            .password_metadata(Some(control_type), variant_type));
+        return Ok(());
     }
     Err(Failure::new(STAGE, "password_state_unknown").password_metadata(Some(control_type), variant_type))
 }
@@ -144,9 +144,9 @@ pub(super) fn verify(element: &IUIAutomationElement, hwnd: HWND) -> Read<()> {
         .map_err(|failure| failure.password_metadata(Some(control_type), variant_type))?;
     verify_unknown(control_type, variant_type, unsupported, || {
         if is_native_input(hwnd)? {
-            return Ok(true);
+            return Ok(Some("hwnd_input_class"));
         }
-        is_editable_value(element)
+        Ok(is_editable_value(element)?.then_some("value_pattern_writable"))
     })
 }
 
@@ -205,7 +205,7 @@ mod tests {
         for role in [UIA_WindowControlTypeId, UIA_PaneControlTypeId, UIA_ButtonControlTypeId,
                      UIA_TabControlTypeId, UIA_ToolBarControlTypeId, UIA_ListControlTypeId] {
             for variant in [VT_EMPTY, VT_UNKNOWN] {
-                assert!(verify_unknown(role.0, variant.0, true, || Ok(false)).is_ok());
+                assert!(verify_unknown(role.0, variant.0, true, || Ok(None)).is_ok());
             }
         }
     }
@@ -224,9 +224,13 @@ mod tests {
 
     #[test]
     fn an_editable_value_or_native_edit_window_is_refused_even_for_a_non_input_role() {
-        let failure = verify_unknown(UIA_ButtonControlTypeId.0, VT_UNKNOWN.0, true, || Ok(true)).unwrap_err();
-        assert_eq!(failure.reason, "password_state_unknown");
+        let failure = verify_unknown(UIA_ButtonControlTypeId.0, VT_UNKNOWN.0, true, || Ok(Some("value_pattern_writable"))).unwrap_err();
+        assert_eq!(failure.reason, "value_pattern_writable");
         assert_eq!(failure.variant_type, Some(VT_UNKNOWN.0));
+        let native = verify_unknown(UIA_PaneControlTypeId.0, VT_UNKNOWN.0, true,
+            || Ok(Some("hwnd_input_class"))).unwrap_err();
+        assert_eq!(native.reason, "hwnd_input_class");
+        assert_eq!(native.control_type, Some(UIA_PaneControlTypeId.0));
     }
 
     #[test]
