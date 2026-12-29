@@ -6,6 +6,9 @@ fn main() {
                 "core_status",
                 "check_permissions",
                 "disconnect_core",
+                "settings_set",
+                "key_set",
+                "models_list",
             ]),
         ),
     )

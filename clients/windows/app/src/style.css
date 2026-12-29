@@ -63,3 +63,13 @@ dd { margin: 0; font-size: 13px; text-align: right; overflow-wrap: anywhere; }
   .panels { grid-template-columns: 1fr; }
   .connection { align-items: flex-start; }
 }
+fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }
+.field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+input:not([type=checkbox]), select {
+  font: inherit; color: #e7ebf3; border: 1px solid var(--line); border-radius: 7px;
+  background: #101319; padding: 8px; width: 100%; min-width: 0;
+}
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.check input { accent-color: var(--accent); margin-top: 3px; flex-shrink: 0; }
+.consent { background: #242a35; border-radius: 7px; padding: 11px; }
+.provider-form { display: grid; gap: 12px; }

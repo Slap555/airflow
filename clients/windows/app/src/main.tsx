@@ -1,6 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { useCoreSession } from "./session";
-import { PermissionsPanel, PreferencePanel, ProvidersPanel } from "./panels";
+import { PermissionsPanel } from "./panels";
+import { PreferencePanel } from "./preferences";
+import { ProvidersPanel } from "./providers";
+import { core } from "./bridge";
 import type { Phase } from "./protocol";
 import "./style.css";
 
@@ -20,7 +23,7 @@ function App() {
       <header>
         <div className="brand">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-          <div><h1>Airflow</h1><span className="subtitle">Windows diagnostics</span></div>
+          <div><h1>Airflow</h1><span className="subtitle">Windows client</span></div>
         </div>
         <span className={"status " + status.phase} role="status"><i />{PHASE_LABEL[status.phase]}</span>
       </header>
@@ -31,6 +34,7 @@ function App() {
             ? "Protocol v1 handshake verified. Core " + status.ready?.core_version
             : "Connect to the staged Airflow runtime."}</p>
           {status.phase === "connecting" && <p className="note">Waiting for the ready record…</p>}
+          {status.pending && <p className="note" role="status">Waiting for core response…</p>}
           {(error || status.error) && <p className="alert" role="alert">{error || status.error}</p>}
         </div>
         {status.phase === "disconnected" ? (
@@ -41,12 +45,15 @@ function App() {
       </section>
       <aside className="safety" role="note">
         <strong>Desktop control disabled</strong>
-        <span>Voice, keyboard, mouse, credentials and cloud commands are not exposed in this preview.</span>
+        <span>Voice, keyboard and mouse remain disabled. Cloud preferences and model discovery require explicit consent.</span>
       </aside>
       <div className="panels">
-        <PreferencePanel ready={status.ready} />
+        <PreferencePanel ready={status.ready} disabled={busy} onSave={(changes, consent) => void session.perform(() => core.settingsSet(changes, consent))} />
         <PermissionsPanel permissions={status.permissions} onCheck={session.checkPermissions} disabled={!connected || busy} />
-        <ProvidersPanel accounts={status.ready?.accounts ?? null} />
+        <ProvidersPanel status={status} disabled={busy}
+          onKey={(vendor, value) => void session.perform(() => core.keySet(vendor, value))}
+          onList={(vendor, consent) => void session.perform(() => core.modelsList(vendor, consent))}
+          onSelect={(account, consent) => void session.perform(() => core.settingsSet({ account }, consent))} />
       </div>
     </main>
   );

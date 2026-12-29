@@ -7,6 +7,8 @@ const EMPTY: CoreStatus = {
   ready: null,
   permissions: null,
   error: null,
+  pending: null,
+  models: null,
 };
 const POLL_INTERVAL_MS = 500;
 
@@ -63,7 +65,7 @@ export function useCoreSession() {
   }
 
   return {
-    status, busy, error,
+    status, busy: busy || status.pending !== null, error, perform,
     connect: () => perform(core.connect),
     disconnect: () => perform(core.disconnect),
     checkPermissions: () => perform(core.checkPermissions),

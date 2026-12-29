@@ -77,6 +77,7 @@ fn build_command(interpreter: &Path, core: &Path) -> Command {
     // descriptor 1 when it starts, so descriptor 2 must always be a valid, discarded stream.
     command.stderr(Stdio::null());
     scrub_environment(&mut command);
+    command.env("AIRFLOW_REQUIRE_ACCOUNT_CHOICE", "1");
     command.creation_flags(CREATE_NO_WINDOW);
     command
 }

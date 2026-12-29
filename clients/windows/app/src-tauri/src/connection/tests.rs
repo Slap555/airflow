@@ -110,3 +110,67 @@ fn child_exit_clears_previous_ready_data() {
     assert_eq!(status.phase, Phase::Failed);
     assert!(status.ready.is_none());
 }
+
+#[test]
+fn settings_and_provider_replies_are_acknowledged_without_echoing_keys() {
+    let (mut connection, sent, events) = fake_connection();
+    sent.recv_timeout(WAIT).unwrap();
+    events.send(fixture("ready")).unwrap();
+    wait_for(&mut connection, |status| status.phase == Phase::Ready);
+    connection.settings_set(serde_json::json!({"language": "es"}), false).unwrap();
+    let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+    assert_eq!(command["changes"], serde_json::json!({"language":"es"}));
+    assert!(connection.key_set("key".into(), "dummy-key".into()).is_err());
+    events.send(fixture("settings")).unwrap();
+    let updated = wait_for(&mut connection, |status| status.pending.is_none());
+    assert_eq!(updated.ready.unwrap().settings.language, "es");
+
+    connection.key_set("key".into(), "dummy-key".into()).unwrap();
+    let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+    assert_eq!(command["type"], "key_set");
+    events.send(fixture("accounts")).unwrap();
+    let status = wait_for(&mut connection, |status| status.pending.is_none());
+    assert!(!serde_json::to_string(&status).unwrap().contains("dummy-key"));
+    assert!(connection.models_list("key".into(), true).is_err());
+    connection.models_list("local".into(), true).unwrap();
+    let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+    assert_eq!(command["vendor"], "local");
+    events.send(br#"{"v":1,"type":"models","vendor":"key","ids":["wrong"]}"#.to_vec()).unwrap();
+    events.send(br#"{"v":1,"type":"models","vendor":"local","ids":["local-model"]}"#.to_vec()).unwrap();
+    let status = wait_for(&mut connection, |status| status.pending.is_none());
+    assert_eq!(status.models.unwrap().ids, vec!["local-model"]);
+    drop(events);
+    connection.shutdown();
+}
+
+#[test]
+fn settings_reject_unknown_fields_and_keep_offline_account_selection_offline() {
+    let mut status = Status::new(Phase::Connecting);
+    status.receive(&fixture("ready"));
+    status.receive(&fixture("settings"));
+    let ready = status.ready.unwrap();
+    for invalid in [
+        serde_json::json!({"conversation_failed": true}),
+        serde_json::json!({"speak_answers": true}),
+        serde_json::json!({"cloud": "auto"}),
+        serde_json::json!({"conversation": "openai"}),
+    ] {
+        assert!(preferences::settings_line(&ready, invalid, false, false).is_err());
+    }
+    let line = preferences::settings_line(&ready, serde_json::json!({"account": "key"}), false, false).unwrap();
+    let command: Value = serde_json::from_slice(&line).unwrap();
+    assert_eq!(command["changes"]["cloud"], "off");
+    assert_eq!(command["changes"]["conversation"], "off");
+    assert!(preferences::settings_line(&ready, serde_json::json!({"cloud":"auto"}), true, true).is_err());
+}
+
+#[test]
+fn choosing_no_account_removes_cloud_and_conversation_without_consent() {
+    let mut status = Status::new(Phase::Connecting);
+    status.receive(&fixture("ready"));
+    let ready = status.ready.unwrap();
+    let line = preferences::settings_line(&ready, serde_json::json!({"account":"none"}), false, false).unwrap();
+    let command: Value = serde_json::from_slice(&line).unwrap();
+    assert_eq!(command["changes"]["cloud"], "off");
+    assert_eq!(command["changes"]["conversation"], "off");
+}

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod connection;
+mod preferences;
 mod status;
 mod tray;
 
@@ -78,6 +79,31 @@ async fn disconnect_core(core: State<'_, Core>) -> Result<(), &'static str> {
     core.close()
 }
 
+
+#[tauri::command]
+async fn settings_set(core: State<'_, Core>, changes: serde_json::Value, consent: bool)
+    -> Result<(), &'static str>
+{
+    let mut current = core.connection.lock().map_err(|_| "Core connection unavailable.")?;
+    current.as_mut().ok_or("Connect the core first.")?.settings_set(changes, consent)
+}
+
+#[tauri::command]
+async fn key_set(core: State<'_, Core>, vendor: String, value: String)
+    -> Result<(), &'static str>
+{
+    let mut current = core.connection.lock().map_err(|_| "Core connection unavailable.")?;
+    current.as_mut().ok_or("Connect the core first.")?.key_set(vendor, value)
+}
+
+#[tauri::command]
+async fn models_list(core: State<'_, Core>, vendor: String, consent: bool)
+    -> Result<(), &'static str>
+{
+    let mut current = core.connection.lock().map_err(|_| "Core connection unavailable.")?;
+    current.as_mut().ok_or("Connect the core first.")?.models_list(vendor, consent)
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Core::default())
@@ -91,7 +117,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            connect_core, core_status, check_permissions, disconnect_core
+            connect_core, core_status, check_permissions, disconnect_core,
+            settings_set, key_set, models_list
         ])
         .build(tauri::generate_context!())
         .expect("initialize Airflow")

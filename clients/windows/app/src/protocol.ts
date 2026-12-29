@@ -14,6 +14,15 @@ export interface Preferences {
   look?: boolean;
   look_strict?: boolean;
   speak_replies?: boolean;
+  background?: boolean;
+  show_targets?: boolean;
+  look_always?: boolean;
+  judge?: boolean;
+  judge_model?: string;
+  idle_release?: boolean;
+  metrics?: boolean;
+  most_usd?: number;
+  shipped_skills?: boolean;
 }
 
 export interface Vendor {
@@ -49,4 +58,6 @@ export interface CoreStatus {
   ready: Ready | null;
   permissions: Permissions | null;
   error: string | null;
+  pending: { kind: "settings" | "key" | "models" | "permissions"; vendor?: string } | null;
+  models: { vendor: string; ids: string[] } | null;
 }

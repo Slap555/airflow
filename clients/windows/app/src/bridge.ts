@@ -1,9 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { CoreStatus } from "./protocol";
+import type { CoreStatus, Preferences } from "./protocol";
 
 export const core = {
   connect: (): Promise<CoreStatus> => invoke("connect_core"),
   status: (): Promise<CoreStatus> => invoke("core_status"),
   checkPermissions: (): Promise<void> => invoke("check_permissions"),
+  settingsSet: (changes: Partial<Preferences>, consent: boolean): Promise<void> =>
+    invoke("settings_set", { changes, consent }),
+  keySet: (vendor: string, value: string): Promise<void> =>
+    invoke("key_set", { vendor, value }),
+  modelsList: (vendor: string, consent: boolean): Promise<void> =>
+    invoke("models_list", { vendor, consent }),
   disconnect: (): Promise<void> => invoke("disconnect_core"),
 };

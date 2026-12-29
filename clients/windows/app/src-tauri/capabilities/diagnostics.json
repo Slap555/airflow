@@ -1,12 +1,15 @@
 {
   "identifier": "diagnostics",
-  "description": "Local main window can connect to the diagnostic core and read its verified status.",
+  "description": "Local main window can connect to the diagnostic core and edit its preferences and manage its providers.",
   "windows": ["main"],
   "platforms": ["windows"],
   "permissions": [
     "allow-connect-core",
     "allow-core-status",
     "allow-check-permissions",
-    "allow-disconnect-core"
+    "allow-disconnect-core",
+    "allow-settings-set",
+    "allow-key-set",
+    "allow-models-list"
   ]
 }

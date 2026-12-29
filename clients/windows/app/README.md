@@ -1,4 +1,4 @@
-# Airflow for Windows: diagnostic client
+# Airflow for Windows: settings client
 
 This is the first Tauri 2 desktop client, not a desktop-execution release.
 It uses React and TypeScript for the local WebView, and the existing Rust
@@ -10,15 +10,22 @@ a validated `ready` record. It displays the actual core version, preferences,
 languages, provider availability and permission reports. Unknown message types
 are skipped; malformed known records, version mismatches, failures, and EOF
 clear the ready state. Disconnect sends `quit` and shuts down the transport.
-Closing the window also shuts down the child; the transport owns the job object.
+Closing the settings window hides it; the transport owns the child job object.
 
-Only four named IPC operations are granted to the local main window. The
-WebView cannot pass a program path, a shell command, raw protocol records,
-credentials, URLs or desktop input requests to Rust. It may connect, query
-status, check permissions, and disconnect. The UI does not send `start`,
-`say`, `settings_set`, provider discovery or key commands. The WindowsHost
-engine refusal, native default input flag and stop guards are unchanged.
-No model, cloud service, native hook or microphone is started by this client.
+The main window is granted only named IPC operations for connection, permission
+reports, settings and providers. It cannot send raw wire records or choose
+program paths, URLs or desktop input. It does not send start or say. The
+WindowsHost engine refusal, default native input flag and stop guards are unchanged.
+No voice, native hook or model download is started by this client.
+
+Settings writes use protocol v1 changes, with confirmation from the core, not
+optimistic updates. The read-only conversation_failed flag is never written.
+The child requires explicit account choice; a stored key alone cannot turn cloud
+on. Selecting an account preserves the current cloud policy. Cloud discovery is
+blocked offline, and listing models requires an explicit confirmation even for
+local providers. Keys are written to the current user's Windows Credential
+Manager as Airflow/<registry key name>; they are never returned over IPC.
+The UI clears the password control before sending the one-time key request.
 
 ## Build on Windows 10/11 x64
 
@@ -77,7 +84,7 @@ Explicitly select Connect core and wait for the validated ready state.
 Check permissions should show the actual WindowsHost report (unknown is
 expected for unfinished capabilities). Select Disconnect and confirm the
 preferences and provider list disappear. Connect again, then close the
-window to verify clean shutdown. A wrong or missing path must never show
+window and reopen it from the tray to verify the same core is still connected. A wrong or missing path must never show
 Connected. These are manual client checks, not automated UI tests.
 
 ## Scope remaining
@@ -86,8 +93,7 @@ The single-monitor native P0 checks passed on real standard-user Windows,
 including 125% and 150% with zero physical-pixel error. Mixed-DPI multimonitor
 validation awaits a second physical display. Actual CPU inference with the
 trained Qwen selector and prefilter packs is still a separate required check.
-The full engine host readiness gate, credential UI, provider connection,
-settings writes, overlay, capture, hotkeys, tray, and installer are not enabled
+The full engine host readiness gate, overlay, capture, hotkeys, and installer are not enabled
 in this scaffold. DirectML remains deferred.
 
 ### Tray lifecycle
