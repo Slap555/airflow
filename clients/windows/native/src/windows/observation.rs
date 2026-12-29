@@ -32,7 +32,9 @@ fn inspect(operation: &str, warnings: &mut Vec<Failure>) -> Read<Value> {
             "geometry" => {
                 let (focused, path) = session.focused_path()?;
                 let element = path.last().ok_or_else(|| Failure::new("geometry", "focused_element_missing"))?;
-                let rect = unsafe { element.CurrentBoundingRectangle() }
+                let cached = unsafe { element.BuildUpdatedCache(&session.cache) }
+                    .map_err(|error| Failure::com("geometry_cache", error))?;
+                let rect = unsafe { cached.CachedBoundingRectangle() }
                     .map_err(|error| Failure::com("geometry_bounds", error))?;
                 let physical = Rect { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
                 let geometry = dpi::from_physical(focused.target.clone(), physical)
