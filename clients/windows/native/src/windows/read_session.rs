@@ -70,20 +70,22 @@ pub(super) struct Session {
     pub cache: IUIAutomationCacheRequest,
     pub scope: Scope,
     deadline: Instant,
-    // COM objects must be released before leaving the apartment.
-    _apartment: focus::Apartment,
 }
 
 impl Session {
-    pub fn new(warnings: &mut Vec<Failure>) -> Read<Self> {
-        let scope = read_scope::capture()?;
-        let apartment = focus::Apartment::enter_checked().map_err(|error| Failure::com("com_apartment", error))?;
+    pub fn open(warnings: &mut Vec<Failure>) -> Read<IUIAutomation> {
         let automation = prefer_modern_client(
             || unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) },
             focus::automation_checked,
             warnings,
         )?;
         configure_provider(&automation, warnings)?;
+        Ok(automation)
+    }
+
+    pub fn new(automation: &IUIAutomation) -> Read<Self> {
+        let scope = read_scope::capture()?;
+        let automation = automation.clone();
         let walker = unsafe { automation.RawViewWalker() }.map_err(|error| Failure::com("raw_walker", error))?;
         let cache = unsafe { automation.CreateCacheRequest() }.map_err(|error| Failure::com("metadata_cache", error))?;
         unsafe {
@@ -95,8 +97,7 @@ impl Session {
                 cache.AddProperty(property).map_err(|error| Failure::com("metadata_cache", error))?;
             }
         }
-        Ok(Self { automation, walker, cache, scope, deadline: Instant::now() + SCAN_BUDGET,
-                  _apartment: apartment })
+        Ok(Self { automation, walker, cache, scope, deadline: Instant::now() + SCAN_BUDGET })
     }
 
     pub fn has_budget(&self) -> bool {

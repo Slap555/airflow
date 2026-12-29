@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock, mpsc};
 use serde_json::Value;
 
 use super::{dpi, focus, read_error::{Failure, Read}, read_session::Session, tree};
@@ -13,14 +13,21 @@ pub(super) struct Inspection {
 }
 
 static READING: Mutex<()> = Mutex::new(());
+static WORKER: OnceLock<Result<mpsc::Sender<Request>, &'static str>> = OnceLock::new();
+
+struct Request {
+    operation: String,
+    reply: mpsc::SyncSender<Inspection>,
+}
 
 fn root_id(path: &[::windows::Win32::UI::Accessibility::IUIAutomationElement]) -> Read<Vec<i32>> {
     let root = path.first().ok_or_else(|| Failure::new("root", "root_missing"))?;
     focus::runtime_id(root).map_err(|reason| Failure::new("root_identity", reason))
 }
 
-fn inspect(operation: &str, warnings: &mut Vec<Failure>) -> Read<Value> {
-    let session = Session::new(warnings)?;
+fn inspect(operation: &str, automation: &::windows::Win32::UI::Accessibility::IUIAutomation,
+           warnings: &mut Vec<Failure>) -> Read<Value> {
+    let session = Session::new(automation)?;
     let result = (|| -> Read<Value> {
         let result = match operation {
             "focused" => {
@@ -52,6 +59,45 @@ fn inspect(operation: &str, warnings: &mut Vec<Failure>) -> Read<Value> {
     result.map_err(|failure| failure.context(session.scope.frame.0 as usize, session.scope.frame_pid))
 }
 
+fn execute(operation: &str, automation: &::windows::Win32::UI::Accessibility::IUIAutomation,
+           startup_warnings: &[Failure]) -> Inspection {
+    let mut warnings = startup_warnings.to_vec();
+    let (result, failure) = match dpi::in_per_monitor_v2(|| Ok(inspect(operation, automation, &mut warnings))) {
+            Ok(Ok(result)) => (Some(result), None),
+            Ok(Err(failure)) => (None, Some(failure)),
+            Err(reason) => (None, Some(Failure::new("dpi_context", reason))),
+    };
+    Inspection { result, failure, warnings }
+}
+
+fn run(receiver: mpsc::Receiver<Request>) {
+    let mut startup_warnings = Vec::new();
+    let apartment = focus::Apartment::enter_checked().map_err(|error| Failure::com("com_apartment", error));
+    let automation = match &apartment {
+        Ok(_) => Session::open(&mut startup_warnings),
+        Err(failure) => Err(failure.clone()),
+    };
+    for request in receiver {
+        let inspection = match &automation {
+            Ok(automation) => execute(&request.operation, automation, &startup_warnings),
+            Err(failure) => Inspection { result: None, failure: Some(failure.clone()),
+                                         warnings: startup_warnings.clone() },
+        };
+        let _ = request.reply.send(inspection);
+    }
+    drop(automation);
+    drop(apartment);
+}
+
+fn sender() -> Result<&'static mpsc::Sender<Request>, &'static str> {
+    WORKER.get_or_init(|| {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::Builder::new().name("airflow-uia-mta".into())
+            .spawn(move || run(receiver)).map_err(|_| "UIA worker unavailable")?;
+        Ok(sender)
+    }).as_ref().map_err(|reason| *reason)
+}
+
 pub(super) fn read(operation: &str) -> Result<Inspection, &'static str> {
     if !matches!(operation, "focused" | "tree" | "geometry") {
         return Err("unknown screen operation");
@@ -59,15 +105,7 @@ pub(super) fn read(operation: &str) -> Result<Inspection, &'static str> {
     let Ok(_exclusive) = READING.try_lock() else {
         return Ok(Inspection { result: None, failure: Some(Failure::new("worker", "read_busy")), warnings: Vec::new() });
     };
-    // No UIA interface crosses the apartment boundary; the worker is joined before returning
-    // so a caller cannot unload the DLL while its COM calls are still executing.
-    std::thread::scope(|scope| scope.spawn(|| {
-        let mut warnings = Vec::new();
-        let (result, failure) = match dpi::in_per_monitor_v2(|| Ok(inspect(operation, &mut warnings))) {
-            Ok(Ok(result)) => (Some(result), None),
-            Ok(Err(failure)) => (None, Some(failure)),
-            Err(reason) => (None, Some(Failure::new("dpi_context", reason))),
-        };
-        Inspection { result, failure, warnings }
-    }).join()).map_err(|_| "UIA worker failed")
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender()?.send(Request { operation: operation.into(), reply }).map_err(|_| "UIA worker unavailable")?;
+    receiver.recv().map_err(|_| "UIA worker unavailable")
 }
