@@ -13,9 +13,10 @@ use ::windows::Win32::System::StationsAndDesktops::{
 };
 use ::windows::Win32::System::Threading::{
     GetCurrentProcessId, GetCurrentThreadId, OpenProcess, OpenProcessToken,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_NAME_WIN32, QueryFullProcessImageNameW,
 };
 
+use ::windows::core::PWSTR;
 use ::windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 const ACCESS_DENIED: &str = "process security cannot be verified";
@@ -127,6 +128,26 @@ pub(super) fn verify_process(pid: u32) -> Result<(), &'static str> {
     let caller = read_process_security(unsafe { GetCurrentProcessId() })?;
     let target = read_process_security(pid)?;
     verify_tokens(&caller, &target)
+}
+
+pub(super) fn verify_test_process(pid: u32) -> Result<(), &'static str> {
+    verify_process(pid)?;
+    let process = OwnedHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+        .map_err(|_| ACCESS_DENIED)?);
+    let mut path = [0u16; 32768];
+    let mut length = path.len() as u32;
+    unsafe { QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length) }
+        .map_err(|_| ACCESS_DENIED)?;
+    if length == 0 || length as usize >= path.len() {
+        return Err(ACCESS_DENIED);
+    }
+    let path = String::from_utf16(&path[..length as usize]).map_err(|_| ACCESS_DENIED)?;
+    if !std::path::Path::new(&path).file_name().and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("notepad.exe"))
+    {
+        return Err("controlled test input is restricted to Notepad");
+    }
+    Ok(())
 }
 
 fn verify_tokens(caller: &ProcessSecurity, target: &ProcessSecurity) -> Result<(), &'static str> {

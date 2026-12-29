@@ -2,6 +2,8 @@ mod bridge;
 #[cfg(any(windows, test))]
 mod policy;
 #[cfg(windows)]
+mod pointer;
+#[cfg(windows)]
 mod windows;
 
 pub use bridge::{Reply, airflow_call, airflow_reply_free};

@@ -11,9 +11,12 @@ NATIVE_LIBRARY_NAME = "airflow_native.dll"
 MAXIMUM_MESSAGE_BYTES = 64 * 1024 * 1024
 STATUS_OK = 0
 DIAGNOSTIC_OPERATIONS = frozenset({
-    "system.version", "system.input_enabled", "screen.focused", "screen.tree", "security.foreground",
-    "guard.start", "guard.status", "guard.stop",
+    "system.version", "system.input_enabled", "screen.focused", "screen.tree", "screen.geometry", "security.foreground",
+    "guard.start", "guard.status", "guard.stop", "guard.stop_owned",
 })
+
+
+TEST_INPUT_OPERATIONS = frozenset({"guard.start_test", "input.key", "input.text", "input.mouse"})
 
 
 class _Reply(ctypes.Structure):
@@ -31,10 +34,11 @@ class Library(Protocol):
 
 
 class Bridge:
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, path: Path | None = None, *, enable_test_input: bool = False) -> None:
         if path is not None and not path.is_absolute():
             raise OSError("the native Airflow library path must be absolute")
 
+        self._test_input = enable_test_input is True
         self._path = path
         self._native: Library | None = None
         self._load_lock = threading.Lock()
@@ -45,7 +49,9 @@ class Bridge:
         Raises:
             OSError: The native library is unavailable, the call failed or the reply is not JSON.
         """
-        if operation not in DIAGNOSTIC_OPERATIONS:
+        if operation not in DIAGNOSTIC_OPERATIONS and not (
+            self._test_input and operation in TEST_INPUT_OPERATIONS
+        ):
             raise PermissionError("the Windows Python bridge permits diagnostics only")
 
         request = encode_request(operation, payload)

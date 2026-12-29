@@ -92,8 +92,7 @@ class NativeEscapeWatcher:
             self._thread.join()
         if self._generation is not None:
             try:
-                if self._diagnostics.guard_status().generation == self._generation:
-                    self._diagnostics.stop_observer()
+                self._diagnostics.stop_observer(self._generation)
             except OSError:
                 self._lose()
             finally:

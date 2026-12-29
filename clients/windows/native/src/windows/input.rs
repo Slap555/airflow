@@ -11,13 +11,13 @@ use ::windows::Win32::UI::Input::KeyboardAndMouse::{
 use crate::policy::{Batch, Key, Target, deliver};
 use super::{focus, guard};
 
-static DELIVERY: Mutex<()> = Mutex::new(());
+pub(super) static DELIVERY: Mutex<()> = Mutex::new(());
 
 pub(super) fn send(target: &Target, generation: u64, batches: &[Batch]) -> Result<(), &'static str> {
     if !cfg!(feature = "desktop-input") {
         return Err("native desktop input is disabled");
     }
-    let session = guard::session(generation)?;
+    let session = guard::session(generation, target)?;
     let _delivery = DELIVERY.lock().map_err(|_| "keyboard delivery unavailable")?;
     let result = deliver(target, batches, || session.armed(),
         || focus::read().map(|focused| focused.target),
@@ -45,7 +45,7 @@ pub(super) fn drain() -> Result<(), &'static str> {
     Ok(())
 }
 
-fn require_released_modifiers() -> Result<(), &'static str> {
+pub(super) fn require_released_modifiers() -> Result<(), &'static str> {
     for key in [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN] {
         if unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0 {
             return Err("keyboard modifier is held");

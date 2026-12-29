@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .bridge import Transport
+from .geometry import Geometry, parse_geometry
 from .tree import ForegroundTree, parse_tree
 from .schema import (
     MAXIMUM_UINT64, FocusedElement, ForegroundSecurity, GuardStatus,
@@ -29,6 +30,10 @@ class WindowsDiagnostics:
         """Read verified focus metadata only, raising OSError on refusal."""
         return parse_focused(self._transport.call("screen.focused", {}))
 
+    def read_geometry(self) -> Geometry:
+        """Read a verified Per-Monitor V2 geometry snapshot of the focused control."""
+        return parse_geometry(self._transport.call("screen.geometry", {}))
+
     def read_tree(self) -> ForegroundTree:
         """Read the bounded, redacted foreground accessibility tree."""
         return parse_tree(self._transport.call("screen.tree", {}))
@@ -48,7 +53,9 @@ class WindowsDiagnostics:
 
         return parse_integer(self._transport.call("guard.start", {}), 1, MAXIMUM_UINT64)
 
-    def stop_observer(self) -> None:
+    def stop_observer(self, generation: int | None = None) -> None:
         """Release the observer and join its thread before unloading the DLL."""
-        if not parse_boolean(self._transport.call("guard.stop", {})):
+        operation = "guard.stop" if generation is None else "guard.stop_owned"
+        payload = {} if generation is None else {"generation": generation}
+        if not parse_boolean(self._transport.call(operation, payload)):
             raise OSError("native stop observer did not confirm shutdown")

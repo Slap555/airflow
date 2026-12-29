@@ -147,6 +147,12 @@ fn verify_element(automation: &IUIAutomation, element: &IUIAutomationElement,
         return Err(UNVERIFIED);
     }
 
+    verify_ancestry(automation, element, window)
+}
+
+pub(super) fn verify_ancestry(automation: &IUIAutomation, element: &IUIAutomationElement,
+    window: Foreground) -> Result<(), &'static str>
+{
     let root = unsafe { automation.ElementFromHandle(window.hwnd) }.map_err(|_| UNVERIFIED)?;
     let walker = unsafe { automation.RawViewWalker() }.map_err(|_| UNVERIFIED)?;
     let mut ancestor = element.clone();
