@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import NoReturn
 
-from ..base import Apps, Audio, Browser, Clipboard, Input, Pixels, ScreenReader, Secrets, Voice
+from ..base import Audio, Browser, Clipboard, Input, Pixels, ScreenReader, Secrets, Voice
 from ..files import LocalFiles
 from .actions import WindowsActions
+from .launch import WindowsApps
 from .bridge import Bridge, Transport
 from .diagnostics import WindowsDiagnostics
 from .guards import WindowsGuards
@@ -30,6 +31,7 @@ class WindowsHost:
         self.permissions = WindowsPermissions()
         self.preview_reader = PreviewReader(self.diagnostics)
         self.actions = WindowsActions(self.diagnostics, self.preview_reader)
+        self._apps = WindowsApps(self.diagnostics)
 
     def native_version(self) -> int | None:
         """Read the bridge version, not its desktop readiness."""
@@ -44,8 +46,8 @@ class WindowsHost:
         refuse_desktop()
 
     @property
-    def apps(self) -> Apps:
-        refuse_desktop()
+    def apps(self) -> WindowsApps:
+        return self._apps
 
     @property
     def browser(self) -> Browser:

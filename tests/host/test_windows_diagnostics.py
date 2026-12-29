@@ -57,7 +57,8 @@ def test_diagnostics_are_explicit_and_do_not_enable_any_engine_capability() -> N
     assert candidate.diagnostics.read_security().target.integrity_rid == 0x2000
     assert candidate.diagnostics.guard_status().armed
 
-    for capability in ("input", "screen", "apps", "browser", "pixels", "clipboard"):
+    assert candidate.apps is not None
+    for capability in ("input", "screen", "browser", "pixels", "clipboard"):
         with pytest.raises(PermissionError):
             getattr(candidate, capability)
     assert candidate.guards.secure_input_active()

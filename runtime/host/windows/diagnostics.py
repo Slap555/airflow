@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .bridge import Transport
+from .pinned import PinnedWindow, parse_pinned
 from .geometry import Geometry, parse_geometry
 from .tree import ForegroundTree, parse_tree
 from .schema import (
@@ -38,6 +39,23 @@ class WindowsDiagnostics:
         """Read the bounded, redacted foreground accessibility tree."""
         return parse_tree(self._transport.call("screen.tree", {}))
 
+    def pin_window(self, hwnd: int, frame_pid: int) -> PinnedWindow:
+        """Fix a verified native window identity in the persistent MTA worker."""
+        return parse_pinned(self._transport.call("screen.pin", {"hwnd": hwnd, "frame_pid": frame_pid}))
+
+    def unpin_window(self) -> None:
+        """Release the worker's pinned window."""
+        if not parse_boolean(self._transport.call("screen.unpin", {})):
+            raise OSError("native pinned window was not released")
+
+    def read_pinned_tree(self) -> ForegroundTree:
+        """Read the verified window even when another application has focus."""
+        return parse_tree(self._transport.call("screen.pinned_tree", {}))
+
+    def read_pinned_geometry(self) -> Geometry:
+        """Read the current DPI geometry of the pinned window."""
+        return parse_geometry(self._transport.call("screen.pinned_geometry", {}))
+
     def read_security(self) -> ForegroundSecurity:
         """Read the foreground and caller token metadata without accessing UIA."""
         return parse_security(self._transport.call("security.foreground", {}))
@@ -54,6 +72,11 @@ class WindowsDiagnostics:
         """Ask the native MTA worker to revalidate and click one verified button."""
         if not parse_boolean(self._transport.call("input.target_click", payload)):
             raise OSError("the native click was not confirmed")
+
+    def invoke_target(self, payload: dict[str, object]) -> None:
+        """Request one freshly verified background InvokePattern delivery."""
+        if not parse_boolean(self._transport.call("input.target_invoke", payload)):
+            raise OSError("the native invocation was not confirmed")
 
     def stop_observer(self, generation: int | None = None) -> None:
         """Release the observer and join its thread before unloading the DLL."""

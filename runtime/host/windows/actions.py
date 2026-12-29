@@ -38,3 +38,28 @@ class WindowsActions:
                 "right": node.bounds_physical[2], "bottom": node.bounds_physical[3],
             },
         })
+
+    def invoke(self, screen: PreviewScreen, element_id: int, generation: int | None) -> None:
+        """Recheck one pinned button before the native MTA worker invokes it."""
+        window = self._reader.pinned
+        if not self.is_enabled() or generation is None or window is None:
+            raise PermissionError("background invocation is not armed")
+
+        self._reader.confirm(screen, element_id)
+        element = screen.snapshot.get(element_id)
+        node = screen.tree.nodes[element_id - 1]
+        if element is None or element.kind != "button" or node.bounds_physical is None:
+            raise PermissionError("the verified button is unavailable")
+        if screen.tree.target.hwnd != window.hwnd or screen.tree.nodes[0].runtime_id != window.root_runtime_id:
+            raise PermissionError("pinned window changed")
+
+        self._diagnostics.invoke_target({
+            "generation": generation,
+            "window": {"hwnd": window.hwnd, "frame_pid": window.frame_pid,
+                       "root_runtime_id": list(window.root_runtime_id)},
+            "runtime_id": list(node.runtime_id),
+            "bounds_physical": {
+                "left": node.bounds_physical[0], "top": node.bounds_physical[1],
+                "right": node.bounds_physical[2], "bottom": node.bounds_physical[3],
+            },
+        })

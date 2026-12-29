@@ -7,6 +7,7 @@ import numpy as np
 from runtime.actions import Action
 from runtime.host.windows.actions import WindowsActions
 from runtime.host.windows.geometry import Geometry, Rectangle
+from runtime.host.windows.pinned import PinnedWindow
 from runtime.host.windows.preview import VoicePreview
 from runtime.host.windows.preview_screen import PreviewReader
 from runtime.host.windows.schema import FocusTarget, FocusedElement
@@ -25,6 +26,11 @@ TREE = ForegroundTree(TARGET, (
     TreeNode(0, (42, 16), 50000, "Disabled", (400, 600, 600, 650), False, True, False),
     TreeNode(0, (42, 17), 50000, "Offscreen", (400, 700, 600, 750), True, True, True),
 ), 1)
+PINNED = PinnedWindow(10, 13, (42, 10))
+PINNED_TARGET = FocusTarget(10, 10, 13, (42, 10))
+PINNED_TREE = replace(TREE, target=PINNED_TARGET)
+PINNED_GEOMETRY = replace(GEOMETRY, target=PINNED_TARGET,
+                          focus_physical=Rectangle(0, 0, 1000, 800))
 
 
 class Diagnostics:
@@ -35,12 +41,30 @@ class Diagnostics:
         self.refuse = False
         self.input_enabled = False
         self.clicks: list[dict[str, object]] = []
+        self.invocations: list[dict[str, object]] = []
+        self.unpinned = False
 
     def is_input_enabled_in_dll(self) -> bool:
         return self.input_enabled
 
     def click_target(self, payload: dict[str, object]) -> None:
         self.clicks.append(payload)
+
+    def invoke_target(self, payload: dict[str, object]) -> None:
+        self.invocations.append(payload)
+
+    def read_pinned_tree(self) -> ForegroundTree:
+        if self.refuse:
+            raise OSError("native refusal")
+        return PINNED_TREE
+
+    def read_pinned_geometry(self) -> Geometry:
+        if self.refuse:
+            raise OSError("native refusal")
+        return PINNED_GEOMETRY
+
+    def unpin_window(self) -> None:
+        self.unpinned = True
 
     def read_tree(self) -> ForegroundTree:
         if self.refuse:
