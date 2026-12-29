@@ -1,0 +1,41 @@
+name: Windows MVP validation
+on:
+  push:
+    branches: [ci/windows-mvp-tray-settings-overlay]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      RUSTFLAGS: "-D warnings"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          rustup update stable
+          rustc --version
+          node --version
+          npm --version
+      - name: Frontend and shared assets
+        shell: pwsh
+        working-directory: clients/windows/app
+        run: |
+          npm ci
+          npm run build
+      - name: Protocol and transport
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
+          cargo test --locked --manifest-path clients/windows/transport/Cargo.toml
+      - name: App tests
+        shell: pwsh
+        run: cargo test --locked --manifest-path clients/windows/app/src-tauri/Cargo.toml --features custom-protocol
+      - name: App build
+        shell: pwsh
+        run: cargo build --locked --manifest-path clients/windows/app/src-tauri/Cargo.toml --features custom-protocol
