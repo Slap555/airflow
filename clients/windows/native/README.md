@@ -217,3 +217,24 @@ is available, the live elevation-specific test is inconclusive, not a pass.
 
 These are manual checks, not CI tests. No controlled delivery goes through
 WindowsHost; its engine capabilities remain gated.
+
+### Read-only hosted window probe
+
+The diagnostic focus, tree and geometry operations recognize a genuine
+System32 ApplicationFrameHost with one visible, directly attached CoreWindow.
+Both the frame and content process must pass the unchanged token policy.
+The UIA tree is rooted at the verified content window; its target reports
+the frame HWND, CoreWindow HWND and actual content PID. The native input
+paths retain the original same-process checks and Notepad-only test policy.
+
+On physical Windows, use a default DLL and run (without administrator):
+
+```powershell
+cargo build --locked --manifest-path clients/windows/native/Cargo.toml
+.\.venv\Scripts\python.exe tools/scripts/windows_uia.py --dll clients/windows/native/target/debug/airflow_native.dll
+```
+
+Focus a Calculator control before the delay expires. The probe prints only
+identities, counts and static native refusal reasons, not UIA names or
+content. A refusal followed by a successful retry is reported as a changed
+foreground, not as a diagnosis of the original failure.

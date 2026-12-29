@@ -5,6 +5,7 @@ mod input;
 mod mouse;
 mod security;
 mod tree;
+mod uwp;
 
 use serde::Deserialize;
 use crate::{decode, encode, policy::{Batch, KeyRequest, TextRequest, Target, text_batches}};
@@ -12,6 +13,22 @@ use crate::{decode, encode, policy::{Batch, KeyRequest, TextRequest, Target, tex
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Probe {
+    operation: String,
+}
+
+fn probe(operation: &str) -> Result<Option<&'static str>, &'static str> {
+    let result = match operation {
+        "focused" => focus::read_observed().map(|_| ()),
+        "tree" => tree::read().map(|_| ()),
+        "geometry" => dpi::in_per_monitor_v2(dpi::read_observed).map(|_| ()),
+        _ => return Err("unknown screen probe"),
+    };
+    Ok(result.err())
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,15 +47,19 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
     match (module, operation) {
         ("screen", "focused") => {
             decode::<Empty>(payload)?;
-            encode(&focus::read()?)
+            encode(&focus::read_observed()?)
         }
         ("screen", "geometry") => {
             decode::<Empty>(payload)?;
-            encode(&dpi::in_per_monitor_v2(dpi::read)?)
+            encode(&dpi::in_per_monitor_v2(dpi::read_observed)?)
         }
         ("screen", "tree") => {
             decode::<Empty>(payload)?;
             encode(&tree::read()?)
+        }
+        ("screen", "probe") => {
+            let request: Probe = decode(payload)?;
+            encode(&probe(&request.operation)?)
         }
         ("security", "foreground") => {
             decode::<Empty>(payload)?;
@@ -127,6 +148,7 @@ mod tests {
     #[test]
     fn invalid_payloads_are_rejected_before_desktop_access() {
         assert!(dispatch("screen", "focused", br#"{"pid":1}"#).is_err());
+        assert!(dispatch("screen", "probe", br#"{"operation":"input"}"#).is_err());
         assert!(dispatch("security", "foreground", br#"{"pid":1}"#).is_err());
         assert!(dispatch("guard", "start", br#"{"unexpected":true}"#).is_err());
         assert!(dispatch("input", "text",

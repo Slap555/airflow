@@ -132,6 +132,16 @@ pub(super) fn verify_process(pid: u32) -> Result<(), &'static str> {
 
 pub(super) fn verify_test_process(pid: u32) -> Result<(), &'static str> {
     verify_process(pid)?;
+    let path = process_image(pid)?;
+    if !std::path::Path::new(&path).file_name().and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("notepad.exe"))
+    {
+        return Err("controlled test input is restricted to Notepad");
+    }
+    Ok(())
+}
+
+pub(super) fn process_image(pid: u32) -> Result<String, &'static str> {
     let process = OwnedHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
         .map_err(|_| ACCESS_DENIED)?);
     let mut path = [0u16; 32768];
@@ -142,12 +152,7 @@ pub(super) fn verify_test_process(pid: u32) -> Result<(), &'static str> {
         return Err(ACCESS_DENIED);
     }
     let path = String::from_utf16(&path[..length as usize]).map_err(|_| ACCESS_DENIED)?;
-    if !std::path::Path::new(&path).file_name().and_then(|name| name.to_str())
-        .is_some_and(|name| name.eq_ignore_ascii_case("notepad.exe"))
-    {
-        return Err("controlled test input is restricted to Notepad");
-    }
-    Ok(())
+    Ok(path)
 }
 
 fn verify_tokens(caller: &ProcessSecurity, target: &ProcessSecurity) -> Result<(), &'static str> {

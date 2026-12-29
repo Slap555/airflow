@@ -35,8 +35,11 @@ pub(super) struct Focused {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Foreground {
     pub(super) hwnd: HWND,
-    focus: HWND,
+    pub(super) focus: HWND,
     pub(super) pid: u32,
+    pub(super) root: HWND,
+    pub(super) frame_pid: u32,
+    pub(super) native_focus: HWND,
 }
 
 pub(super) struct Apartment;
@@ -72,20 +75,23 @@ pub(super) fn foreground() -> Result<Foreground, &'static str> {
         || unsafe { GetWindowThreadProcessId(info.hwndFocus, Some(&mut focus_pid)) } == 0
         || focus_pid != pid
     {
-        return Err(UNVERIFIED);
+        return Err("native focus does not belong to the foreground process");
     }
     verify_native_password(info.hwndFocus)?;
-    Ok(Foreground { hwnd, focus: info.hwndFocus, pid })
+    Ok(Foreground { hwnd, focus: info.hwndFocus, pid, root: hwnd, frame_pid: pid, native_focus: info.hwndFocus })
 }
 
-fn verify_native_password(hwnd: HWND) -> Result<(), &'static str> {
+pub(super) fn window_class(hwnd: HWND) -> Result<String, &'static str> {
     let mut class = [0u16; 256];
     let count = unsafe { GetClassNameW(hwnd, &mut class) };
     if count <= 0 || count as usize >= class.len() - 1 {
         return Err(UNVERIFIED);
     }
-    let class = String::from_utf16(&class[..count as usize]).map_err(|_| UNVERIFIED)?;
-    let class = class.to_ascii_lowercase();
+    String::from_utf16(&class[..count as usize]).map_err(|_| UNVERIFIED)
+}
+
+pub(super) fn verify_native_password(hwnd: HWND) -> Result<(), &'static str> {
+    let class = window_class(hwnd)?.to_ascii_lowercase();
     if class == "edit" || class.starts_with("richedit") {
         let style = unsafe { GetWindowLongW(hwnd, GWL_STYLE) };
         if style == 0 || style & ES_PASSWORD != 0 {
@@ -100,7 +106,24 @@ pub(super) fn automation() -> Result<IUIAutomation, &'static str> {
 }
 
 pub(super) fn read() -> Result<Focused, &'static str> {
-    let before = foreground()?;
+    read_with(foreground)
+}
+
+pub(super) fn read_observed() -> Result<Focused, &'static str> {
+    read_with(foreground_observed)
+}
+
+pub(super) fn foreground_observed() -> Result<Foreground, &'static str> {
+    verify_desktop()?;
+    let frame = foreground_process()?;
+    if window_class(frame.hwnd)? == super::uwp::FRAME_CLASS {
+        return super::uwp::resolve(frame);
+    }
+    foreground()
+}
+
+fn read_with(resolve: impl Fn() -> Result<Foreground, &'static str>) -> Result<Focused, &'static str> {
+    let before = resolve()?;
     let _apartment = Apartment::enter()?;
     let automation = automation()?;
     let element = unsafe { automation.GetFocusedElement() }.map_err(|_| UNVERIFIED)?;
@@ -114,7 +137,7 @@ pub(super) fn read() -> Result<Focused, &'static str> {
 
     let current = unsafe { automation.GetFocusedElement() }.map_err(|_| UNVERIFIED)?;
     if !unsafe { automation.CompareElements(&element, &current) }.map_err(|_| UNVERIFIED)?.as_bool()
-        || foreground()? != before
+        || resolve()? != before
     {
         return Err(UNVERIFIED);
     }
@@ -122,7 +145,7 @@ pub(super) fn read() -> Result<Focused, &'static str> {
     let final_element = unsafe { automation.GetFocusedElement() }.map_err(|_| UNVERIFIED)?;
     if !unsafe { automation.CompareElements(&element, &final_element) }.map_err(|_| UNVERIFIED)?.as_bool()
         || bool_property(&final_element, UIA_IsPasswordPropertyId)?
-        || foreground()? != before
+        || resolve()? != before
     {
         return Err(UNVERIFIED);
     }
@@ -153,13 +176,21 @@ fn verify_element(automation: &IUIAutomation, element: &IUIAutomationElement,
 pub(super) fn verify_ancestry(automation: &IUIAutomation, element: &IUIAutomationElement,
     window: Foreground) -> Result<(), &'static str>
 {
-    let root = unsafe { automation.ElementFromHandle(window.hwnd) }.map_err(|_| UNVERIFIED)?;
+    if window.root != window.hwnd {
+        let frame = unsafe { automation.ElementFromHandle(window.hwnd) }.map_err(|_| UNVERIFIED)?;
+        if unsafe { frame.CurrentProcessId() }.map_err(|_| UNVERIFIED)? != window.frame_pid as i32
+            || bool_property(&frame, UIA_IsPasswordPropertyId)?
+        {
+            return Err(UNVERIFIED);
+        }
+    }
+    let root = unsafe { automation.ElementFromHandle(window.root) }.map_err(|_| UNVERIFIED)?;
     let walker = unsafe { automation.RawViewWalker() }.map_err(|_| UNVERIFIED)?;
     let mut ancestor = element.clone();
     for _ in 0..MAX_ANCESTORS {
         let pid = unsafe { ancestor.CurrentProcessId() }.map_err(|_| UNVERIFIED)?;
         if u32::try_from(pid).ok() != Some(window.pid) {
-            return Err(UNVERIFIED);
+            return Err("UIA ancestor is outside the verified process");
         }
         if bool_property(&ancestor, UIA_IsPasswordPropertyId)? {
             return Err("password field");
@@ -169,7 +200,7 @@ pub(super) fn verify_ancestry(automation: &IUIAutomation, element: &IUIAutomatio
         }
         ancestor = unsafe { walker.GetParentElement(&ancestor) }.map_err(|_| UNVERIFIED)?;
     }
-    Err(UNVERIFIED)
+    Err("UIA focus is not rooted in the verified window")
 }
 
 pub(super) fn bool_property(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Result<bool, &'static str> {

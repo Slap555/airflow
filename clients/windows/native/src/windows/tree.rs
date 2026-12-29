@@ -36,21 +36,26 @@ pub(super) struct Tree {
 }
 
 pub(super) fn read() -> Result<Tree, &'static str> {
-    let target = focus::read()?.target;
+    let target = focus::read_observed()?.target;
     let _apartment = focus::Apartment::enter()?;
-    let window = focus::foreground()?;
+    let window = focus::foreground_observed()?;
     let automation = focus::automation()?;
-    let root = unsafe { automation.ElementFromHandle(window.hwnd) }.map_err(|_| ERROR)?;
+    let root = unsafe { automation.ElementFromHandle(window.root) }.map_err(|_| ERROR)?;
     let condition = unsafe { automation.CreateTrueCondition() }.map_err(|_| ERROR)?;
     let mut tree = Tree { target, nodes: Vec::new(), redacted_subtrees: 0 };
     let mut visited = HashSet::new();
-    tree.walk(root, None, 0, &condition, &mut visited)?;
-    if tree.nodes.is_empty() || !visited.contains(&tree.target.runtime_id)
-        || focus::read()?.target != tree.target
+    if window.hwnd.0 as usize != tree.target.hwnd || window.focus.0 as usize != tree.target.focus_hwnd
+        || window.pid != tree.target.pid
     {
         return Err(ERROR);
     }
-    let current_root = unsafe { automation.ElementFromHandle(window.hwnd) }.map_err(|_| ERROR)?;
+    tree.walk(root, None, 0, &condition, &mut visited, window)?;
+    if tree.nodes.is_empty() || !visited.contains(&tree.target.runtime_id)
+        || focus::read_observed()?.target != tree.target || focus::foreground_observed()? != window
+    {
+        return Err(ERROR);
+    }
+    let current_root = unsafe { automation.ElementFromHandle(window.root) }.map_err(|_| ERROR)?;
     if focus::runtime_id(&current_root)? != tree.nodes[0].runtime_id {
         return Err(ERROR);
     }
@@ -91,12 +96,14 @@ fn node(element: &IUIAutomationElement, parent: Option<usize>) -> Result<Node, &
 
 impl Tree {
     fn walk(&mut self, element: IUIAutomationElement, parent: Option<usize>, depth: usize,
-        condition: &IUIAutomationCondition, visited: &mut HashSet<Vec<i32>>,
+        condition: &IUIAutomationCondition, visited: &mut HashSet<Vec<i32>>, window: focus::Foreground,
     ) -> Result<(), &'static str> {
         if depth > MAX_DEPTH || self.nodes.len() + self.redacted_subtrees >= MAX_NODES {
             return Err("UIA tree limit exceeded");
         }
-        focus::verify_window(&self.target)?;
+        if focus::foreground_observed()? != window {
+            return Err(ERROR);
+        }
         if !safe_branch(&element, self.target.pid) {
             self.redacted_subtrees += 1;
             return Ok(());
@@ -114,7 +121,7 @@ impl Tree {
         }
         for child in 0..count {
             let child = unsafe { children.GetElement(child) }.map_err(|_| ERROR)?;
-            self.walk(child, Some(index), depth + 1, condition, visited)?;
+            self.walk(child, Some(index), depth + 1, condition, visited, window)?;
         }
         Ok(())
     }

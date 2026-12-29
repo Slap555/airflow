@@ -11,7 +11,8 @@ NATIVE_LIBRARY_NAME = "airflow_native.dll"
 MAXIMUM_MESSAGE_BYTES = 64 * 1024 * 1024
 STATUS_OK = 0
 DIAGNOSTIC_OPERATIONS = frozenset({
-    "system.version", "system.input_enabled", "screen.focused", "screen.tree", "screen.geometry", "security.foreground",
+    "system.version", "system.input_enabled", "screen.focused", "screen.tree", "screen.geometry",
+    "screen.probe", "security.foreground",
     "guard.start", "guard.status", "guard.stop", "guard.stop_owned",
 })
 
