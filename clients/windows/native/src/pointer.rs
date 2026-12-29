@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use crate::policy::Target;
+use crate::policy::MAX_RUNTIME_ID;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +49,36 @@ pub(crate) struct MouseRequest {
     pub action: MouseAction,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TargetClick {
+    pub generation: u64,
+    pub focus: Target,
+    pub runtime_id: Vec<i32>,
+    pub bounds_physical: Rect,
+}
+
+impl TargetClick {
+    pub fn validate(&self) -> Result<(i32, i32), &'static str> {
+        if self.focus.hwnd == 0 || self.focus.pid == 0 || self.focus.focus_hwnd == 0
+            || self.focus.runtime_id.is_empty() || self.runtime_id.is_empty()
+            || self.runtime_id.len() > MAX_RUNTIME_ID || self.focus.runtime_id.len() > MAX_RUNTIME_ID
+            || !self.bounds_physical.valid()
+        {
+            return Err("invalid action target");
+        }
+        let bounds = self.bounds_physical;
+        let x = i32::try_from((i64::from(bounds.left) + i64::from(bounds.right)) / 2)
+            .map_err(|_| "invalid action point")?;
+        let y = i32::try_from((i64::from(bounds.top) + i64::from(bounds.bottom)) / 2)
+            .map_err(|_| "invalid action point")?;
+        if !bounds.contains(x, y) {
+            return Err("invalid action point");
+        }
+        Ok((x, y))
+    }
+}
+
 impl Geometry {
     pub fn physical_point(&self, x: i32, y: i32) -> Result<(i32, i32), &'static str> {
         if self.monitor == 0 || !(100..=500).contains(&self.scale_percent)
@@ -74,6 +105,19 @@ impl Geometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn action_target_refuses_missing_identity_or_invalid_bounds() {
+        let mut request = TargetClick { generation: 1,
+            focus: Target { hwnd: 1, pid: 2, focus_hwnd: 3, runtime_id: vec![4] },
+            runtime_id: vec![5], bounds_physical: Rect { left: 10, top: 20, right: 30, bottom: 40 } };
+        assert_eq!(request.validate(), Ok((20, 30)));
+        request.runtime_id.clear();
+        assert!(request.validate().is_err());
+        request.runtime_id.push(5);
+        request.bounds_physical.right = request.bounds_physical.left;
+        assert!(request.validate().is_err());
+    }
 
     fn geometry(scale_percent: u32, monitor_physical: Rect) -> Geometry {
         Geometry {

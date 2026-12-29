@@ -212,6 +212,18 @@ pub(super) fn session(generation: u64, target: &Target) -> Result<Arc<Session>, 
     Ok(Arc::clone(&worker.session))
 }
 
+pub(super) fn action_session(generation: u64) -> Result<Arc<Session>, &'static str> {
+    if !cfg!(feature = "desktop-input") || std::env::var("AIRFLOW_ENABLE_SENDINPUT").as_deref() != Ok("1") {
+        return Err("native desktop input is disabled");
+    }
+    let worker = WORKER.lock().map_err(|_| GUARD_ERROR)?;
+    let session = &worker.as_ref().ok_or(GUARD_ERROR)?.session;
+    if session.test_target.is_some() || session.generation != generation || !session.armed() {
+        return Err(GUARD_ERROR);
+    }
+    Ok(Arc::clone(session))
+}
+
 fn run(session: Arc<Session>, ready: mpsc::SyncSender<bool>) -> Result<(), &'static str> {
     if verify_desktop().is_err() || unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) } < 0 {
         let _ = ready.send(false);

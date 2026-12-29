@@ -67,7 +67,7 @@ fn physical_position() -> Result<POINT, &'static str> {
     Ok(point)
 }
 
-fn move_and_measure(point: POINT) -> Result<POINT, &'static str> {
+pub(super) fn move_and_measure(point: POINT) -> Result<POINT, &'static str> {
     // Avoid DPI-dependent normalization through absolute SendInput coordinates.
     unsafe { SetPhysicalCursorPos(point.x, point.y) }.map_err(|_| ERROR)?;
     physical_position()
@@ -89,7 +89,7 @@ fn deliver_physical(
     finish(point)
 }
 
-fn click() -> Result<(), &'static str> {
+pub(super) fn click() -> Result<(), &'static str> {
     deliver_click(|events| unsafe { SendInput(events, std::mem::size_of::<INPUT>() as i32) })
 }
 
@@ -123,7 +123,7 @@ fn verify_hit(point: POINT, target: &crate::policy::Target) -> Result<(), &'stat
     Ok(())
 }
 
-fn require_released_buttons() -> Result<(), &'static str> {
+pub(super) fn require_released_buttons() -> Result<(), &'static str> {
     for button in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2] {
         if unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0 {
             return Err("mouse button is held");

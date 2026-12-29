@@ -84,6 +84,10 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
             mouse::send(decode(payload)?)?;
             encode(&true)
         }
+        ("input", "target_click") => {
+            observation::click(decode(payload)?)?;
+            encode(&true)
+        }
         ("input", "key") => {
             let request: KeyRequest = decode(payload)?;
             input::send(&request.target, request.generation, &[Batch::Key(request.key)])?;
