@@ -2,7 +2,7 @@ use std::mem::size_of;
 
 use ::windows::Win32::Foundation::HWND;
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    GA_PARENT, GA_ROOT, GetAncestor, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
+    GA_PARENT, GA_ROOT, GetAncestor, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO, IsWindowVisible,
 };
 use super::{focus, security, uwp};
 use super::read_error::{Failure, Read};
@@ -13,6 +13,7 @@ pub(super) struct Scope {
     pub frame_pid: u32,
     pub focus: HWND,
     pub root: HWND,
+    pub pinned: bool,
 }
 
 fn native_process(hwnd: HWND) -> Read<u32> {
@@ -78,12 +79,29 @@ pub(super) fn capture() -> Read<Scope> {
     if current != frame {
         return Err(Failure::new("foreground", "foreground_changed").window(frame.hwnd.0 as usize, frame.pid));
     }
-    Ok(Scope { frame: frame.hwnd, frame_pid: frame.pid, focus: focused, root })
+    Ok(Scope { frame: frame.hwnd, frame_pid: frame.pid, focus: focused, root, pinned: false })
+}
+
+pub(super) fn capture_pinned(frame: HWND, frame_pid: u32) -> Read<Scope> {
+    security::verify_desktop().map_err(|reason| Failure::new("desktop", reason))?;
+    if frame.0.is_null() || frame_pid == 0 || !unsafe { IsWindowVisible(frame) }.as_bool()
+        || unsafe { GetAncestor(frame, GA_ROOT) } != frame || native_process(frame)? != frame_pid
+    {
+        return Err(Failure::new("pinned_window", "window_identity_changed"));
+    }
+    verify_handle(frame, frame)?;
+    if focus::window_class(frame).map_err(|reason| Failure::new("window_class", reason))? == uwp::FRAME_CLASS {
+        let hosted = security::ForegroundProcess { hwnd: frame, pid: frame_pid,
+            thread: unsafe { GetWindowThreadProcessId(frame, None) } };
+        uwp::verify_hosted_pair(hosted).map_err(|reason| Failure::new("hosted_window", reason))?;
+    }
+    Ok(Scope { frame, frame_pid, focus: frame, root: frame, pinned: true })
 }
 
 impl Scope {
     pub fn verify_current(self) -> Read<()> {
-        if capture()? != self {
+        let current = if self.pinned { capture_pinned(self.frame, self.frame_pid)? } else { capture()? };
+        if current != self {
             return Err(Failure::new("foreground", "foreground_changed").window(self.frame.0 as usize, self.frame_pid));
         }
         Ok(())

@@ -33,6 +33,8 @@ pub(super) struct Tree {
     target: Target,
     nodes: Vec<Node>,
     redacted_subtrees: usize,
+    #[serde(skip)]
+    handles: HashMap<Vec<i32>, IUIAutomationElement>,
 }
 
 struct Pending {
@@ -101,6 +103,11 @@ fn warn(warnings: &mut Vec<Failure>, failure: Failure) {
 }
 
 impl Tree {
+    pub(super) fn element(&self, runtime_id: &[i32]) -> Option<&IUIAutomationElement> {
+        self.nodes.iter().any(|node| node.runtime_id == runtime_id)
+            .then(|| self.handles.get(runtime_id)).flatten()
+    }
+
     fn has_room(&self) -> bool {
         self.nodes.len() + self.redacted_subtrees < MAX_NODES
     }
@@ -116,6 +123,7 @@ impl Tree {
               seen: &mut HashMap<Vec<i32>, usize>, pending: &mut VecDeque<Pending>) {
         let index = self.nodes.len();
         seen.insert(node.runtime_id.clone(), index);
+        self.handles.insert(node.runtime_id.clone(), element.clone());
         self.nodes.push(node);
         pending.push_back(Pending { element, index, depth });
     }
@@ -216,7 +224,8 @@ fn prune(nodes: Vec<Node>, removed: &HashSet<usize>) -> Vec<Node> {
 
 pub(super) fn read(session: &Session, warnings: &mut Vec<Failure>) -> Read<Tree> {
     let (focused, path) = session.focused_path()?;
-    let mut tree = Tree { target: focused.target, nodes: Vec::new(), redacted_subtrees: 0 };
+    let mut tree = Tree { target: focused.target, nodes: Vec::new(), redacted_subtrees: 0,
+        handles: HashMap::new() };
     let mut seen = HashMap::new();
     let mut pending = VecDeque::new();
     // Preserve the verified focus path even when large sibling branches exhaust the budget.
@@ -273,7 +282,7 @@ mod tests {
     #[test]
     fn branch_failures_are_counted_and_reports_bounded() {
         let mut tree = Tree { target: Target { hwnd: 1, focus_hwnd: 2, pid: 3, runtime_id: vec![4] },
-            nodes: Vec::new(), redacted_subtrees: 0 };
+            nodes: Vec::new(), redacted_subtrees: 0, handles: HashMap::new() };
         let mut warnings = Vec::new();
         for _ in 0..100 {
             tree.omit(&mut warnings, Failure::new("node_name", "provider_call_failed"));

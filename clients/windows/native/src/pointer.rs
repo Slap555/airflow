@@ -58,6 +58,44 @@ pub(crate) struct TargetClick {
     pub bounds_physical: Rect,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PinnedWindow {
+    pub hwnd: usize,
+    pub frame_pid: u32,
+    pub root_runtime_id: Vec<i32>,
+}
+
+impl PinnedWindow {
+    pub fn valid(&self) -> bool {
+        self.hwnd != 0 && self.frame_pid != 0
+            && (1..=MAX_RUNTIME_ID).contains(&self.root_runtime_id.len())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PinRequest {
+    pub hwnd: usize,
+    pub frame_pid: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TargetInvoke {
+    pub generation: u64,
+    pub window: PinnedWindow,
+    pub runtime_id: Vec<i32>,
+    pub bounds_physical: Rect,
+}
+
+impl TargetInvoke {
+    pub fn valid(&self) -> bool {
+        self.generation != 0 && self.window.valid()
+            && (1..=MAX_RUNTIME_ID).contains(&self.runtime_id.len()) && self.bounds_physical.valid()
+    }
+}
+
 impl TargetClick {
     pub fn validate(&self) -> Result<(i32, i32), &'static str> {
         if self.focus.hwnd == 0 || self.focus.pid == 0 || self.focus.focus_hwnd == 0
@@ -117,6 +155,25 @@ mod tests {
         request.runtime_id.push(5);
         request.bounds_physical.right = request.bounds_physical.left;
         assert!(request.validate().is_err());
+    }
+
+    #[test]
+    fn pinned_invoke_rejects_missing_window_generation_identity_and_bounds() {
+        let mut request = TargetInvoke { generation: 1,
+            window: PinnedWindow { hwnd: 1, frame_pid: 2, root_runtime_id: vec![3] },
+            runtime_id: vec![4], bounds_physical: Rect { left: 1, top: 2, right: 3, bottom: 4 } };
+        assert!(request.valid());
+        request.window.hwnd = 0;
+        assert!(!request.valid());
+        request.window.hwnd = 1;
+        request.generation = 0;
+        assert!(!request.valid());
+        request.generation = 1;
+        request.runtime_id.clear();
+        assert!(!request.valid());
+        request.runtime_id.push(4);
+        request.bounds_physical.right = 1;
+        assert!(!request.valid());
     }
 
     fn geometry(scale_percent: u32, monitor_physical: Rect) -> Geometry {
