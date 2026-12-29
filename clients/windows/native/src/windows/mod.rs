@@ -54,6 +54,23 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
             let inspection = observation::read(&request.operation)?;
             encode(&inspection.failure.map(|failure| failure.reason))
         }
+        ("screen", "pin") => encode(&observation::pin_window(decode(payload)?)?),
+        ("screen", "unpin") => {
+            decode::<Empty>(payload)?;
+            observation::unpin()?;
+            encode(&true)
+        }
+        ("screen", "pinned_tree" | "pinned_geometry") => {
+            decode::<Empty>(payload)?;
+            let operation = operation.strip_prefix("pinned_").ok_or("unknown pinned operation")?;
+            let inspection = observation::read_pinned(operation)?;
+            encode(&inspection.result.ok_or_else(||
+                inspection.failure.map_or("pinned read failed", |failure| failure.reason))?)
+        }
+        ("screen", "inspect_pinned") => {
+            let request: Probe = decode(payload)?;
+            encode(&observation::read_pinned(&request.operation)?)
+        }
         ("security", "foreground") => {
             decode::<Empty>(payload)?;
             encode(&security::read_foreground_security()?)
@@ -86,6 +103,10 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
         }
         ("input", "target_click") => {
             observation::click(decode(payload)?)?;
+            encode(&true)
+        }
+        ("input", "target_invoke") => {
+            observation::invoke(decode(payload)?)?;
             encode(&true)
         }
         ("input", "key") => {
