@@ -1,67 +1,79 @@
 import { createRoot } from "react-dom/client";
+import { useState } from "react";
 import { useCoreSession } from "./session";
 import { PermissionsPanel } from "./panels";
 import { PreferencePanel } from "./preferences";
 import { ProvidersPanel } from "./providers";
+import { Sidebar, type Page } from "./sidebar";
+import { Locale, useCopy, type Copy } from "./copy";
+import { Icon } from "./icons";
 import { core } from "./bridge";
-import type { Phase } from "./protocol";
+import "./font.css";
 import "./style.css";
 
-const PHASE_LABEL: Record<Phase, string> = {
-  disconnected: "Disconnected",
-  connecting: "Connecting",
-  ready: "Connected",
-  failed: "Connection failed",
+type Session = ReturnType<typeof useCoreSession>;
+const HINTS: Record<Page, Copy> = {
+  general: "generalHint", behavior: "behaviorHint", screen: "screenHint", privacy: "privacyHint",
+  account: "accountHint", providers: "providersHint", live: "liveHint", usage: "usageHint",
 };
+
+function CorePanel({ session }: { session: Session }) {
+  const t = useCopy();
+  const { status, busy, error } = session;
+  return <section className="panel connection">
+    <div>
+      <div className="panel-heading"><h2>{t("localCore")}</h2>
+        <span className={"status " + status.phase} role="status"><i />{t(status.phase)}</span>
+      </div>
+      <p>{status.ready ? "Airflow · " + status.ready.core_version : t("connectHint")}</p>
+      {status.pending && <p className="note" role="status">{t("waiting")}</p>}
+      {(error || status.error) && <p className="alert" role="alert"><Icon name="failure" />{error || status.error}</p>}
+    </div>
+    {status.phase === "disconnected" ? (
+      <button disabled={busy} onClick={session.connect}>{t("connect")}</button>
+    ) : (
+      <button className="secondary" disabled={busy && status.phase !== "ready"} onClick={session.disconnect}>{t("disconnect")}</button>
+    )}
+  </section>;
+}
+
+function Settings({ session }: { session: Session }) {
+  const t = useCopy();
+  const [page, setPage] = useState<Page>("general");
+  const { status, busy } = session;
+  return <div className="settings-window">
+    <Sidebar page={page} onPage={setPage} />
+    <main>
+      <header className="page-heading"><h1>{t(page)}</h1><p>{t(HINTS[page])}</p></header>
+      <CorePanel session={session} />
+      <aside className="safety" role="note"><Icon name="shield" size={18} />
+        <div><strong>{t("desktopDisabled")}</strong><p>{t("disabledHint")}</p></div>
+      </aside>
+      {page === "providers"
+        ? <ProvidersPanel status={status} disabled={busy}
+            onKey={(vendor, value) => void session.perform(() => core.keySet(vendor, value))}
+            onList={(vendor, consent) => void session.perform(() => core.modelsList(vendor, consent))}
+            onSelect={(account, consent) => void session.perform(() => core.settingsSet({ account }, consent))} />
+        : <PreferencePanel page={page} ready={status.ready} disabled={busy}
+            onSave={(changes, consent) => void session.perform(() => core.settingsSet(changes, consent))} />}
+      {(page === "general" || page === "privacy") && <PermissionsPanel permissions={status.permissions}
+        onCheck={session.checkPermissions} disabled={status.phase !== "ready" || busy} />}
+      {page === "screen" && <section className="panel overlay-preview">
+        <h2>{t("overlay")}</h2><p>{t("overlayHint")}</p>
+        <div className="button-row">
+          <button disabled={busy} onClick={() => void session.perform(core.previewOverlay)}>{t("preview")}</button>
+          <button className="secondary" disabled={busy} onClick={() => void session.perform(core.clearOverlay)}>{t("clear")}</button>
+        </div>
+      </section>}
+    </main>
+  </div>;
+}
 
 function App() {
   const session = useCoreSession();
-  const { status, busy, error } = session;
-  const connected = status.phase === "ready";
-  return (
-    <main>
-      <header>
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-          <div><h1>Airflow</h1><span className="subtitle">Windows client</span></div>
-        </div>
-        <span className={"status " + status.phase} role="status"><i />{PHASE_LABEL[status.phase]}</span>
-      </header>
-      <section className="connection panel">
-        <div>
-          <h2>Local core</h2>
-          <p>{connected
-            ? "Protocol v1 handshake verified. Core " + status.ready?.core_version
-            : "Connect to the staged Airflow runtime."}</p>
-          {status.phase === "connecting" && <p className="note">Waiting for the ready record…</p>}
-          {status.pending && <p className="note" role="status">Waiting for core response…</p>}
-          {(error || status.error) && <p className="alert" role="alert">{error || status.error}</p>}
-        </div>
-        {status.phase === "disconnected" ? (
-          <button disabled={busy} onClick={session.connect}>{busy ? "Connecting…" : "Connect core"}</button>
-        ) : (
-          <button className="secondary" disabled={busy} onClick={session.disconnect}>Disconnect</button>
-        )}
-      </section>
-      <aside className="safety" role="note">
-        <strong>Desktop control disabled</strong>
-        <span>Voice, keyboard and mouse remain disabled. Cloud preferences and model discovery require explicit consent.</span>
-      </aside>
-      <section className="panel overlay-preview">
-        <h2>Overlay preview</h2><p>Show a local ring and note for eight seconds without desktop input.</p>
-        <button disabled={busy} onClick={() => void session.perform(core.previewOverlay)}>Preview overlay</button>{" "}
-        <button className="secondary" disabled={busy} onClick={() => void session.perform(core.clearOverlay)}>Clear</button>
-      </section>
-      <div className="panels">
-        <PreferencePanel ready={status.ready} disabled={busy} onSave={(changes, consent) => void session.perform(() => core.settingsSet(changes, consent))} />
-        <PermissionsPanel permissions={status.permissions} onCheck={session.checkPermissions} disabled={!connected || busy} />
-        <ProvidersPanel status={status} disabled={busy}
-          onKey={(vendor, value) => void session.perform(() => core.keySet(vendor, value))}
-          onList={(vendor, consent) => void session.perform(() => core.modelsList(vendor, consent))}
-          onSelect={(account, consent) => void session.perform(() => core.settingsSet({ account }, consent))} />
-      </div>
-    </main>
-  );
+  const language = session.status.ready?.settings.language;
+  const spanish = language === "es" || ((!language || language === "auto") && navigator.language.startsWith("es"));
+  return <Locale.Provider value={spanish}><Settings session={session} /></Locale.Provider>;
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

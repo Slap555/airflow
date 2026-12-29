@@ -68,12 +68,14 @@ $Payload = Join-Path $PWD 'dist/windows-payload'
 python.exe -m tools.packaging.windows.stage --python $ManagedPython --native $Native --out $Payload --verify
 ```
 
-The output folder must be absent or empty. If there is already a verified payload,
-reuse its absolute path instead of restaging. Then launch with the model tools
+The output folder must be absent or empty. Restage from this revision: the
+settings client uses the Windows credential backend in the updated Python core.
+Use a new output path if an older payload already exists. Then launch with the model tools
 in offline mode:
 
 ```powershell
 $env:AIRFLOW_WINDOWS_PAYLOAD = (Resolve-Path $Payload).Path
+$env:AIRFLOW_CLOUD = 'off'
 $env:AIRFLOW_MODELS_OFFLINE = '1'
 $env:HF_HUB_OFFLINE = '1'
 $env:TRANSFORMERS_OFFLINE = '1'
@@ -93,7 +95,7 @@ The single-monitor native P0 checks passed on real standard-user Windows,
 including 125% and 150% with zero physical-pixel error. Mixed-DPI multimonitor
 validation awaits a second physical display. Actual CPU inference with the
 trained Qwen selector and prefilter packs is still a separate required check.
-The full engine host readiness gate, overlay, capture, hotkeys, and installer are not enabled
+The full engine host readiness gate, capture, hotkeys, and installer are not enabled
 in this scaffold. DirectML remains deferred.
 
 ### Tray lifecycle
@@ -105,7 +107,7 @@ hidden. Select **Exit Airflow** to send quit, release the child transport and ex
 
 ### Overlay preview
 
-Select **Preview overlay** in settings, even without connecting a core. A timed
+Open **Screen** and select **Preview overlay** in settings, even without connecting a core. A timed
 orange ring and dark note appear on the primary display; **Clear** removes
 both local and protocol marks. The overlay can read only its renderable marks,
 never connection, setting or key commands. The core's ring, draw, note and clear
@@ -115,3 +117,18 @@ its actual DPI. Marks outside the primary display are refused until mixed-DPI
 multimonitor validation is complete. Failed click-through style or DPI checks
 hide the overlay. Capture exclusion is requested and checked when available;
 Windows does not guarantee exclusion from every capture API.
+
+
+### Shared visual design
+
+Settings follows the 1080 x 716 point window, 236 point sidebar, 50 point
+rows, 14 point cards and Figtree typography of AirflowUI. The existing
+font, app icon, provider artwork and their resource licenses are bundled directly from
+clients/macos/Resources by Vite, without copying or modifying the source.
+The SVG paths are the 26 original 24 point vectors in Icons/Icon.swift.
+English and Spanish settings labels follow CopyTranslations.swift and
+the relevant settings views; Windows-only disclosures identify unavailable
+engine capabilities. Only implemented settings pages are shown. The
+overlay uses the original orange rounded ring, 1.5 point stroke, halo and
+13.5 point semibold dark labels. No simulated live conversation or
+confirmation UI is introduced.

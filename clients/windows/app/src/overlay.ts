@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import "./font.css";
 import "./overlay.css";
 
 type Frame = [number, number, number, number];
@@ -27,13 +28,23 @@ function outline(shape: string, frame: Frame) {
   context.lineJoin = "round";
   context.beginPath();
   switch (shape) {
-    case "box":
-      context.roundRect(x - margin, y - margin, width + margin * 2, height + margin * 2, radius);
+    case "box": {
+      const inset = margin - 0.75;
+      const boxWidth = Math.min(innerWidth - 2 * bleed, width + 2 * inset);
+      const boxHeight = Math.min(innerHeight - 2 * bleed, height + 2 * inset);
+      const left = clamp(x - inset, bleed, innerWidth - boxWidth - bleed);
+      const top = clamp(y - inset, bleed, innerHeight - boxHeight - bleed);
+      context.roundRect(left, top, boxWidth, boxHeight, radius - 0.75);
       context.stroke();
+      const spread = 5 / 2 + 1.5 / 2;
+      context.beginPath();
+      context.roundRect(left - spread, top - spread, boxWidth + 2 * spread,
+        boxHeight + 2 * spread, radius - 0.75 + spread);
       context.lineWidth = 5;
       context.strokeStyle = "rgba(232,116,42,.14)";
       context.stroke();
       break;
+    }
     case "circle": {
       const diameter = Math.min(Math.hypot(width, height) + 2 * margin, innerWidth - 2 * bleed, innerHeight - 2 * bleed);
       context.arc(clamp(x + width / 2, diameter / 2 + bleed, innerWidth - diameter / 2 - bleed),
@@ -42,8 +53,8 @@ function outline(shape: string, frame: Frame) {
       break;
     }
     case "underline":
-      context.moveTo(x, y + height + margin);
-      context.lineTo(x + width, y + height + margin);
+      context.moveTo(x, Math.min(innerHeight - bleed, y + height + margin));
+      context.lineTo(x + width, Math.min(innerHeight - bleed, y + height + margin));
       context.stroke();
       break;
     case "highlight":
@@ -135,4 +146,4 @@ async function poll() {
   }
 }
 
-void document.fonts.ready.then(poll);
+void document.fonts.load("600 13.5px Figtree").then(poll, poll);
