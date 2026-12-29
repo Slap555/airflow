@@ -69,23 +69,6 @@ impl Geometry {
         }
         Ok((x, y))
     }
-
-    pub fn absolute_point(&self, x: i32, y: i32) -> Result<(i32, i32), &'static str> {
-        if !self.virtual_physical.contains(x, y) {
-            return Err("pointer is outside virtual desktop");
-        }
-        let axis = |point: i32, start: i32, end: i32| {
-            let size = i64::from(end) - i64::from(start);
-            // Pixel-center mapping; reject dimensions that cannot represent every pixel.
-            if !(1..=65536).contains(&size) {
-                return Err("virtual desktop is too large");
-            }
-            let offset = i64::from(point) - i64::from(start);
-            Ok(((offset * 65536 + 32768) / size).clamp(0, 65535) as i32)
-        };
-        Ok((axis(x, self.virtual_physical.left, self.virtual_physical.right)?,
-            axis(y, self.virtual_physical.top, self.virtual_physical.bottom)?))
-    }
 }
 
 #[cfg(test)]
@@ -109,10 +92,15 @@ mod tests {
         assert_eq!(right.physical_point(100, 100), Ok((100, 100)));
         assert!(left.physical_point(1280, 100).is_err());
         assert!(right.physical_point(-1, 0).is_err());
-        let (x, y) = left.absolute_point(-1920, -500).unwrap();
-        assert!(x >= 0 && y >= 0);
-        let (x, y) = right.absolute_point(2559, 1439).unwrap();
-        assert!(x <= 65535 && y <= 65535);
+        assert_eq!(left.physical_point(0, 0), Ok((-1920, -500)));
+        assert_eq!(right.physical_point(2559, 1439), Ok((2559, 1439)));
+    }
+
+    #[test]
+    fn fractional_scale_converts_reported_logical_points_once() {
+        let primary = Rect { left: 0, top: 0, right: 2560, bottom: 1440 };
+        assert_eq!(geometry(125, primary).physical_point(256, 424), Ok((320, 530)));
+        assert_eq!(geometry(150, primary).physical_point(213, 352), Ok((320, 528)));
     }
 
     #[test]

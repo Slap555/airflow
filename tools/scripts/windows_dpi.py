@@ -52,14 +52,37 @@ def read_physical_cursor() -> Point:
 
     system32_only = 0x00000800  # LOAD_LIBRARY_SEARCH_SYSTEM32
     user32 = ctypes.WinDLL("user32.dll", use_last_error=True, winmode=system32_only)
+    set_context = user32.SetThreadDpiAwarenessContext
+    set_context.argtypes = [ctypes.c_void_p]
+    set_context.restype = ctypes.c_void_p
+    get_context = user32.GetThreadDpiAwarenessContext
+    get_context.argtypes = []
+    get_context.restype = ctypes.c_void_p
+    equal_context = user32.AreDpiAwarenessContextsEqual
+    equal_context.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    equal_context.restype = BOOL
     read = user32.GetPhysicalCursorPos
     read.argtypes = [ctypes.POINTER(POINT)]
     read.restype = BOOL
-    point = POINT()
-    if not read(ctypes.byref(point)):
+
+    per_monitor_v2 = ctypes.c_void_p(-4)  # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+    previous = set_context(per_monitor_v2)
+    if not previous:
         raise ctypes.WinError(ctypes.get_last_error())
 
-    return point.x, point.y
+    try:
+        if not equal_context(get_context(), per_monitor_v2):
+            raise OSError("cursor measurement requires Per-Monitor V2 awareness")
+
+        point = POINT()
+        if not read(ctypes.byref(point)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        return point.x, point.y
+
+    finally:
+        if not set_context(previous):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def verify_display(geometry: Geometry, expected: DisplayExpectation) -> None:

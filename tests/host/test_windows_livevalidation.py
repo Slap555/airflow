@@ -69,6 +69,17 @@ def test_independent_cursor_measurement_refuses_displacement_over_one_pixel() ->
         wait_for_cursor((-100, 300), lambda: (-98, 300), 0)
 
 
+@pytest.mark.parametrize(("expected", "logical"), [
+    ((320, 530), (256, 424)),
+    ((320, 528), (213, 352)),
+])
+def test_independent_measurement_rejects_inverse_scale_regression(
+    expected: tuple[int, int], logical: tuple[int, int],
+) -> None:
+    with pytest.raises(OSError, match="physical cursor mismatch"):
+        wait_for_cursor(expected, lambda: logical, 0)
+
+
 def test_verified_probe_reports_measured_position(capsys: pytest.CaptureFixture[str]) -> None:
     class Session:
         def mouse(self, display: Geometry, x: int, y: int, action: str) -> None:

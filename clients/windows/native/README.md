@@ -162,7 +162,12 @@ ordinary mouse test reports native acceptance, not independent proof of movement
 Use Windows Display settings to select 125%, then 150% scaling. For each run,
 put the blank Notepad document entirely inside the selected monitor. Do not move
 the mouse after the countdown. These tests require the explicit input flag and
-an independently measured physical cursor position via GetPhysicalCursorPos.
+an independently measured physical cursor position via GetPhysicalCursorPos
+under a verified Per-Monitor V2 thread context. Native movement converts monitor-local
+DIPs to physical pixels once and uses SetPhysicalCursorPos directly, not normalized
+absolute SendInput coordinates. A mismatched cursor position refuses the action.
+The exact target, geometry, stop guard, and cursor position are checked again before
+SendInput can deliver the paired left-button events.
 
 ```powershell
 python.exe tools/scripts/windows_dpi.py --dll $Test --enable-input-test --expect-scale 125 --monitor primary
