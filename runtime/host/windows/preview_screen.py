@@ -92,6 +92,13 @@ class PreviewReader:
         self.pinned = None
         self.diagnostics.unpin_window()
 
+    def abandon(self) -> None:
+        """Release a native pin even if adoption never completed."""
+        if self.pinned is not None:
+            self.unpin()
+        else:
+            self.diagnostics.unpin_window()
+
     def capture(self) -> PreviewScreen:
         """Read the redacted tree and geometry, checking the foreground again."""
         if self.pinned is not None:

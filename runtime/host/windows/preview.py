@@ -13,6 +13,7 @@ from transcription.langid import detect
 from .feedback import PreviewFailure, Reason, explain_microphone, model_step, observe
 from .catalog import spoken_open
 from .dictation import separate_turn
+from .openflow import OpenRequest, open_app
 from .escape import NativeEscapeWatcher
 from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
@@ -260,18 +261,19 @@ class VoicePreview:
         from runtime.transcriptmask import HIDDEN_TEXT
         self.on_event("transcript", {"text": HIDDEN_TEXT, "lang": code})
         if (opening := spoken_open(text, code)) is not None:
-            window = observe(lambda: self.host.apps.open(opening, text, self._check))
-            observe(lambda: self.host.preview_reader.adopt(window))
+            self._open_app(opening, text, None)
             return
         model_step(lambda: selector.prime(screen.snapshot), Reason.SELECTOR)
         self._require_focus(screen)
         actions = model_step(lambda: list(selector.plan(code, text, screen.snapshot, [])), Reason.SELECTOR)
         self._require_focus(screen)
         if (name := select_open(actions)) is not None:
-            window = observe(lambda: self.host.apps.open(name, text, self._check))
-            observe(lambda: self.host.preview_reader.adopt(window))
+            self._open_app(name, text, getattr(getattr(selector, "last", None), "text", None))
             return
         self._show_target(screen, select_target(actions), wording, watcher)
+
+    def _open_app(self, name: str, transcript: str, qwen_raw: str | None) -> None:
+        open_app(self, OpenRequest(name, transcript, qwen_raw))
 
     def _show_target(self, screen: PreviewScreen, target: int | None, wording: dict[str, str],
                      watcher: NativeEscapeWatcher) -> None:
