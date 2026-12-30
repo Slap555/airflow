@@ -1,18 +1,28 @@
+from dataclasses import replace
+
 import numpy as np
 
+from runtime.actions import Action
+from runtime.host.windows.catalog import named_in_speech, spoken_open
 from runtime.host.windows.pinned import PinnedWindow
 from runtime.host.windows.preview import VoicePreview
 from runtime.host.windows.window import WindowRef, foreground_match
 from runtime.overlaybridge import OverlayBridge
-from tests.support.windows_preview import Host, PINNED, Selector, immediate_wait
+from tests.support.windows_preview import Host, PINNED, Selector, TARGET, immediate_wait
 
 
 class OpenedCalculator:
+    def __init__(self) -> None:
+        self.launches = 0
+
     def resolve(self, name: str) -> tuple[str, str]:
         return ("C:/Windows/System32/calc.exe", "exact")
 
     def open(self, name: str, transcript: str, check) -> PinnedWindow:
         check()
+        if not named_in_speech(name, transcript):
+            raise PermissionError("app name not spoken")
+        self.launches += 1
         return PINNED
 
 
@@ -80,3 +90,41 @@ def test_open_calculator_then_press_seven_in_one_voice_session(monkeypatch) -> N
     assert len(host.diagnostics.invocations) == 1
     assert host.diagnostics.invocations[0]["window"]["hwnd"] == PINNED.hwnd
     assert host.watcher.starts == 1
+
+
+def test_qwen_open_survives_prior_focus_change_without_weakening_press_guard() -> None:
+    host = Host()
+    host.apps = OpenedCalculator()
+    captures = 0
+
+    class Speech:
+        def transcribe(self, audio: np.ndarray, language: str) -> str:
+            return "Por favor abre la calculadora ahora"
+
+    class OpeningSelector(Selector):
+        def plan(self, language: str, transcript: str, snapshot, history):
+            host.diagnostics.focus = replace(TARGET, hwnd=99)
+            yield Action("open_app", text="Calculator")
+
+    def capture(check):
+        nonlocal captures
+        captures += 1
+        if captures == 2:
+            preview.stop()
+            check()
+        return np.ones(1280, dtype=np.float32)
+
+    preview = VoicePreview(host, OverlayBridge(lambda _: None), lambda *_: None, language="es",
+                           load=lambda: (Speech(), OpeningSelector(host)), capture=capture, wait=immediate_wait)
+
+    preview.start()
+    preview._thread.join(2)
+
+    assert host.apps.launches == 1
+    assert host.watcher.starts == 1
+
+
+def test_calculator_asr_variant_is_an_exact_catalogued_phrase() -> None:
+    assert spoken_open("¡Avada de la calculara!", "es") == "calculadora"
+    assert named_in_speech("Calculator", "¡Avada de la calculara!")
+    assert not named_in_speech("Calculator", "Abre el Bloc de notas")

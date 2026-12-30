@@ -62,10 +62,16 @@ ALIASES = {
 
 
 def named_in_speech(name: str, speech: str) -> bool:
-    """Require that the recognized words contain the selected alias verbatim."""
-    alias = fold_name(name)
+    """Require an explicitly spoken alias for the same closed-catalogue app."""
+    key = ALIASES.get(fold_name(name))
+    if key is None:
+        return False
+
     words = " " + fold_name(speech) + " "
-    return alias in ALIASES and " " + alias + " " in words
+    if any(" " + alias + " " in words for alias, target in ALIASES.items() if target == key):
+        return True
+
+    return any(ALIASES.get(fold_name(spoken_open(speech, locale) or "")) == key for locale in ("es", "en"))
 
 
 def spoken_open(speech: str, language: str) -> str | None:
