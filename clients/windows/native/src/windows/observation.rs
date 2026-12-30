@@ -192,7 +192,7 @@ fn type_target(request: TextRequest, automation: &IUIAutomation) -> Result<(), &
     input::send_action(&target, request.generation, &batches, || {
         let session = Session::new(automation).map_err(|_| "dictation session unavailable")?;
         let (focused, path) = session.focused_path().map_err(|_| "dictation focus rejected")?;
-        if ![50004, 50030].contains(&focused.control_type) {
+        if focused.control_type != 50004 {
             return Err("dictation requires a text control");
         }
         let root = path.first().ok_or("dictation root unavailable")?;

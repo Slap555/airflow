@@ -63,3 +63,19 @@ def test_dictation_refuses_focus_change_before_writing(monkeypatch) -> None:
     preview._thread.join(2)
 
     assert host.diagnostics.typed == []
+
+
+def test_dictation_refuses_non_editable_document_before_capturing(monkeypatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    host.diagnostics.focus_control_type = 50030
+    preview = VoicePreview(host, OverlayBridge(lambda _: None), lambda *_: None, language="en",
+                           load_speech=Speech,
+                           capture=lambda check: (_ for _ in ()).throw(AssertionError("microphone opened")),
+                           wait=lambda seconds, check: preview.stop() if seconds == 1 else check())
+
+    preview.start_dictation()
+    preview._thread.join(2)
+
+    assert host.diagnostics.typed == []

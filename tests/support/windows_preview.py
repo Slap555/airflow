@@ -38,6 +38,7 @@ class Diagnostics:
         self.tree = TREE
         self.geometry = GEOMETRY
         self.focus = TARGET
+        self.focus_control_type = 50004
         self.refuse = False
         self.input_enabled = False
         self.clicks: list[dict[str, object]] = []
@@ -81,7 +82,7 @@ class Diagnostics:
     def read_focused(self) -> FocusedElement:
         if self.refuse:
             raise OSError("native refusal")
-        return FocusedElement(self.focus, 50004)
+        return FocusedElement(self.focus, self.focus_control_type)
 
 
 class Watcher:
