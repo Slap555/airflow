@@ -30,4 +30,4 @@ def select_speech(local: Callable[[], Speech], environment: Mapping[str, str]) -
 
     from transcription.portable.deepgram import DeepgramSpeech
 
-    return DeepgramSpeech(key)
+    return DeepgramSpeech(key, allowed=lambda: cloud.chosen() is not False)

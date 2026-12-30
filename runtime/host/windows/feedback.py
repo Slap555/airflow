@@ -55,6 +55,8 @@ def model_step[T](operation: Callable[[], T], reason: Reason) -> T:
         raise
     except FileNotFoundError as error:
         raise PreviewFailure(Reason.MODELS_MISSING) from error
+    except PermissionError as error:
+        raise PreviewFailure(Reason.VOICE_PROVIDER if reason == Reason.TRANSCRIPTION else reason) from error
     except Exception as error:  # noqa: BLE001  all model failures must stay private
         raise PreviewFailure(reason) from error
 

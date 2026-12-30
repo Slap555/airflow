@@ -46,3 +46,13 @@ def test_voice_provider_failure_keeps_its_specific_reason() -> None:
         model_step(fail, Reason.MODEL_LOAD)
 
     assert error.value.reason == Reason.VOICE_PROVIDER
+
+
+def test_offline_change_during_transcription_has_a_fixed_ui_reason() -> None:
+    def fail() -> None:
+        raise PermissionError("private cloud state")
+
+    with pytest.raises(PreviewFailure) as error:
+        model_step(fail, Reason.TRANSCRIPTION)
+
+    assert error.value.reason == Reason.VOICE_PROVIDER

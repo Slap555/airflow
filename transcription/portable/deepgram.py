@@ -47,17 +47,21 @@ def transcript_from(reply: object) -> str:
 
 
 class DeepgramSpeech:
-    def __init__(self, key: str, post: Callable[..., httpx.Response] = httpx.post) -> None:
+    def __init__(self, key: str, post: Callable[..., httpx.Response] = httpx.post,
+                 allowed: Callable[[], bool] = lambda: True) -> None:
         if not key or "\n" in key or "\r" in key:
             raise ValueError("missing speech provider credential")
 
         self._key = key
         self._post = post
+        self._allowed = allowed
 
     def transcribe(self, audio: np.ndarray, language: str) -> str:
         """Send one consented utterance to Deepgram without saving it."""
         if language not in ("en", "es", "auto"):
             raise ValueError("unsupported language")
+        if not self._allowed():
+            raise PermissionError("cloud voice was disabled")
 
         recording = encode_audio(audio)
         response = self._post(

@@ -62,3 +62,24 @@ def test_invalid_audio_or_language_is_refused_before_network() -> None:
         speech.transcribe(np.full(1280, np.nan, dtype=np.float32), "es")
     assert calls == []
     assert encode_audio(np.ones(1280, dtype=np.float32)).startswith(b"RIFF")
+
+
+def test_offline_switch_refuses_the_next_turn_before_sending_audio() -> None:
+    calls = []
+    enabled = [True]
+
+    def post(url: str, **options: object) -> httpx.Response:
+        calls.append(url)
+
+        return httpx.Response(200, request=httpx.Request("POST", url), json={
+            "results": {"channels": [{"alternatives": [{"transcript": "ready"}]}]},
+        })
+
+    speech = DeepgramSpeech("test-credential", post=post, allowed=lambda: enabled[0])
+    assert speech.transcribe(np.ones(1280, dtype=np.float32), "en") == "ready"
+    enabled[0] = False
+
+    with pytest.raises(PermissionError, match="disabled"):
+        speech.transcribe(np.ones(1280, dtype=np.float32), "en")
+
+    assert calls == ["https://api.deepgram.com/v1/listen"]
