@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+import json
 import wave
 
 import httpx
@@ -83,3 +84,48 @@ def test_offline_switch_refuses_the_next_turn_before_sending_audio() -> None:
         speech.transcribe(np.ones(1280, dtype=np.float32), "en")
 
     assert calls == ["https://api.deepgram.com/v1/listen"]
+
+
+def test_live_audio_ends_only_after_provider_confirms_the_turn() -> None:
+    connections = []
+
+    class Socket:
+        def __init__(self) -> None:
+            self.sent = []
+            self.events = [
+                {"type": "Results", "is_final": False, "speech_final": False,
+                 "channel": {"alternatives": [{"transcript": "interim"}]}},
+                {"type": "Results", "is_final": True, "speech_final": True,
+                 "channel": {"alternatives": [{"transcript": "siete"}]}},
+            ]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def send(self, audio):
+            self.sent.append(audio)
+
+        def recv(self, *, timeout):
+            if not self.events:
+                raise TimeoutError()
+            return json.dumps(self.events.pop(0))
+
+    def connect(url, **kwargs):
+        connections.append((url, kwargs))
+        return Socket()
+
+    speech = DeepgramSpeech("test-credential")
+    assert speech.stream([np.ones(1280, dtype=np.float32)], "es", lambda: None, connect) == "siete"
+    url, options = connections[0]
+    assert "endpointing=500" in url and "utterance_end_ms=1000" in url
+    assert options["additional_headers"] == {"Authorization": "Token test-credential"}
+
+
+def test_live_audio_refuses_offline_before_opening_socket() -> None:
+    speech = DeepgramSpeech("test-credential", allowed=lambda: False)
+
+    with pytest.raises(PermissionError, match="disabled"):
+        speech.stream([], "es", lambda: None, lambda *args, **kwargs: None)

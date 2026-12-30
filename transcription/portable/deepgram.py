@@ -8,9 +8,11 @@ import httpx
 import numpy as np
 
 from runtime.audio import SR
+from transcription.portable.streamturn import Turn
 
 MAX_SECONDS = 30
 ENDPOINT = "https://api.deepgram.com/v1/listen"
+LIVE_ENDPOINT = "wss://api.deepgram.com/v1/listen"
 
 
 def encode_audio(audio: np.ndarray) -> bytes:
@@ -75,3 +77,39 @@ class DeepgramSpeech:
         response.raise_for_status()
 
         return transcript_from(response.json())
+
+    def stream(self, chunks, language: str, check: Callable[[], None], connect=None) -> str:
+        """Send live mono PCM until the provider confirms a spoken turn."""
+        if language not in ("en", "es", "auto") or not self._allowed():
+            raise PermissionError("cloud voice was disabled")
+        if connect is None:
+            from websockets.sync.client import connect as websocket_connect
+            connect = websocket_connect
+
+        from urllib.parse import urlencode
+        options = {"model": "nova-3", "language": "multi" if language == "auto" else language,
+                   "encoding": "linear16", "sample_rate": SR, "channels": 1,
+                   "interim_results": "true", "endpointing": 500, "utterance_end_ms": 1000,
+                   "mip_opt_out": "true"}
+        turn = Turn()
+        with connect(f"{LIVE_ENDPOINT}?{urlencode(options)}",
+                     additional_headers={"Authorization": f"Token {self._key}"}, open_timeout=10) as socket:
+            for index, chunk in enumerate(chunks):
+                check()
+                if not self._allowed():
+                    raise PermissionError("cloud voice was disabled")
+                samples = np.asarray(chunk, dtype=np.float32)
+                if samples.shape != (1280,) or not np.isfinite(samples).all():
+                    raise ValueError("invalid microphone chunk")
+                socket.send((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+                try:
+                    while True:
+                        if turn.accept(socket.recv(timeout=0.01)):
+                            check()
+                            return turn.text
+                except TimeoutError:
+                    pass
+                if index + 1 >= MAX_SECONDS * SR // 1280:
+                    break
+            check()
+            return ""
