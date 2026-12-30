@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -24,6 +25,7 @@ from .escape import NativeEscapeWatcher
 from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record
 from .preview_screen import PreviewScreen
+from .voiceprovider import select_speech
 
 FOCUS_DELAY_SECONDS = 3
 RESULT_SECONDS = 8
@@ -55,7 +57,7 @@ def build_models() -> tuple[Speech, Selector]:
     if not selector or not prefilter:
         raise FileNotFoundError("local selector or prefilter pack missing")
 
-    speech = WhisperCPU(model_folder())
+    speech = select_speech(lambda: WhisperCPU(model_folder()), os.environ)
     return speech, TorchSelector(selector, prefilter=Prefilter(prefilter, local_only=True))
 
 

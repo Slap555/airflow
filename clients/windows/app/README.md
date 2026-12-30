@@ -256,3 +256,27 @@ are distinguished from the Cancel button; unreadable tokens, missing
 devices, model failures and lost guard health are not reported as Escape.
 Only fixed reason codes cross the status boundary; no exception messages,
 UIA labels or raw transcription are exposed in the feedback.
+
+### Optional cloud speech recognition
+
+Whisper remains the default and works offline. An explicit cloud voice choice
+can use Deepgram Nova-3 for transcription after the local endpointer closes a
+spoken turn. The selector and screen reads remain local. The request sends
+only in-memory audio, opts out of model improvement, and does not save audio
+or the transcript. This is one request per turn, not live streaming.
+
+For a local development session, keep only `DEEPGRAM_API_KEY=<your key>` in a
+root `.env`; Git already ignores it. After staging the current core and building
+the Windows app, set `AIRFLOW_WINDOWS_PAYLOAD` and `AIRFLOW_MODELS` as above,
+then launch from a normal PowerShell session:
+
+```powershell
+Remove-Item Env:AIRFLOW_CLOUD -ErrorAction SilentlyContinue
+& .\tools\scripts\windows_deepgram.ps1
+```
+
+The launcher loads the one allowed key into its process, selects Deepgram,
+and removes both variables when the app exits. `AIRFLOW_CLOUD=off` rejects
+cloud voice. Do not paste a credential into a command, log, or tracked file.
+The app's staged Python child receives the selected voice setting for this
+explicit session; the local `.env` is not copied into the payload.

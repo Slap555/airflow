@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 
-use crate::environment::scrub_environment;
+use crate::environment::{configure_voice, scrub_environment};
 use crate::job::JobHandle;
 use crate::record::{RecordSink, RecordSource, read_bounded_line};
 
@@ -77,6 +77,9 @@ fn build_command(interpreter: &Path, core: &Path) -> Command {
     // descriptor 1 when it starts, so descriptor 2 must always be a valid, discarded stream.
     command.stderr(Stdio::null());
     scrub_environment(&mut command);
+    let provider = std::env::var("AIRFLOW_VOICE_PROVIDER").ok();
+    let key = std::env::var("DEEPGRAM_API_KEY").ok();
+    configure_voice(&mut command, provider.as_deref(), key.as_deref());
     command.env("AIRFLOW_REQUIRE_ACCOUNT_CHOICE", "1");
     command.creation_flags(CREATE_NO_WINDOW);
     command

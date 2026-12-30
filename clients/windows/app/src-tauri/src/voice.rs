@@ -16,7 +16,7 @@ pub enum Stage {
 pub enum Reason {
     Escape, Manual, Cancelled, UiaRejected, UiaFailed, FocusChanged, NoMicrophone,
     MicrophoneDenied, MicrophoneUnavailable, ModelsMissing, ModelLoad, Transcription,
-    Selector, StopGuard, NoSpeech, NoTarget, Language, Busy, OverlayUnavailable, Unknown,
+    Selector, StopGuard, NoSpeech, NoTarget, Language, Busy, OverlayUnavailable, VoiceProvider, Unknown,
 }
 
 impl Reason {
@@ -38,6 +38,7 @@ impl Reason {
             Some("windows_preview_microphone_unavailable") => Self::MicrophoneUnavailable,
             Some("windows_preview_models_missing") => Self::ModelsMissing,
             Some("windows_preview_model_load") => Self::ModelLoad,
+            Some("windows_preview_voice_provider") => Self::VoiceProvider,
             Some("windows_preview_transcription") => Self::Transcription,
             Some("windows_preview_selector") => Self::Selector,
             Some("windows_preview_stop_guard") => Self::StopGuard,
@@ -167,6 +168,8 @@ mod tests {
         let mut feedback = Feedback::default();
         feedback.fail(Some("windows_preview_uia_rejected"), Instant::now());
         assert_eq!(feedback.reason, Some(Reason::UiaRejected));
+        feedback.fail(Some("windows_preview_voice_provider"), Instant::now());
+        assert_eq!(feedback.reason, Some(Reason::VoiceProvider));
         feedback.fail(Some("private password or transcript"), Instant::now());
         assert_eq!(feedback.reason, Some(Reason::Unknown));
         assert!(!serde_json::to_string(&feedback).unwrap().contains("private"));

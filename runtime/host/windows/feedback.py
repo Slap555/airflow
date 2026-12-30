@@ -17,6 +17,7 @@ class Reason(StrEnum):
     MICROPHONE_UNAVAILABLE = "windows_preview_microphone_unavailable"
     MODELS_MISSING = "windows_preview_models_missing"
     MODEL_LOAD = "windows_preview_model_load"
+    VOICE_PROVIDER = "windows_preview_voice_provider"
     TRANSCRIPTION = "windows_preview_transcription"
     SELECTOR = "windows_preview_selector"
     STOP_GUARD = "windows_preview_stop_guard"
@@ -50,6 +51,8 @@ def model_step[T](operation: Callable[[], T], reason: Reason) -> T:
     """Never send text from a model or loader exception to the client."""
     try:
         return operation()
+    except PreviewFailure:
+        raise
     except FileNotFoundError as error:
         raise PreviewFailure(Reason.MODELS_MISSING) from error
     except Exception as error:  # noqa: BLE001  all model failures must stay private

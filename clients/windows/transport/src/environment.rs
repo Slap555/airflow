@@ -8,7 +8,7 @@ const PYTHON_VARIABLES: [&str; 5] = [
     "PYTHONUSERBASE",
 ];
 
-const VENDOR_KEY_VARIABLES: [&str; 15] = [
+const VENDOR_KEY_VARIABLES: [&str; 16] = [
     "OPENROUTER_API_KEY",
     "GEMINI_API_KEY",
     "AI_GATEWAY_API_KEY",
@@ -24,6 +24,7 @@ const VENDOR_KEY_VARIABLES: [&str; 15] = [
     "NVIDIA_API_KEY",
     "HF_TOKEN",
     "COMPATIBLE_API_KEY",
+    "DEEPGRAM_API_KEY",
 ];
 
 const VENDOR_ENDPOINT_VARIABLES: [&str; 5] = [
@@ -34,7 +35,7 @@ const VENDOR_ENDPOINT_VARIABLES: [&str; 5] = [
     "CODEX_API_KEY",
 ];
 
-const CONFIGURATION_VARIABLES: [&str; 16] = [
+const CONFIGURATION_VARIABLES: [&str; 17] = [
     "AIRFLOW_BRAIN",
     "AIRFLOW_PLANNER",
     "AIRFLOW_MODEL",
@@ -43,6 +44,7 @@ const CONFIGURATION_VARIABLES: [&str; 16] = [
     "AIRFLOW_LOOK_MODEL",
     "AIRFLOW_TRACE",
     "AIRFLOW_SETTINGS",
+    "AIRFLOW_VOICE_PROVIDER",
     "CHE_BRAIN",
     "CHE_PLANNER",
     "CHE_MODEL",
@@ -64,6 +66,18 @@ pub(crate) fn scrub_environment(command: &mut Command) {
 
     for name in names {
         command.env_remove(name);
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn configure_voice(command: &mut Command, provider: Option<&str>, key: Option<&str>) {
+    if let Some(provider) = provider {
+        command.env("AIRFLOW_VOICE_PROVIDER", provider);
+    }
+    if provider == Some("deepgram") {
+        if let Some(key) = key {
+            command.env("DEEPGRAM_API_KEY", key);
+        }
     }
 }
 
@@ -101,5 +115,18 @@ mod tests {
 
         assert!(is_removed(&command, "PYTHONPATH"));
         assert!(is_removed(&command, "AIRFLOW_MODEL"));
+    }
+
+    #[test]
+    fn passes_cloud_voice_key_only_for_an_explicit_deepgram_session() {
+        let mut command = Command::new("python");
+        scrub_environment(&mut command);
+        configure_voice(&mut command, None, Some("test-secret"));
+        assert!(is_removed(&command, "DEEPGRAM_API_KEY"));
+
+        configure_voice(&mut command, Some("deepgram"), Some("test-secret"));
+        assert!(command.get_envs().any(|(name, value)|
+            name.to_string_lossy() == "DEEPGRAM_API_KEY" && value.is_some()
+        ));
     }
 }
