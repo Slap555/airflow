@@ -18,6 +18,12 @@ class WindowRef:
     frame_pid: int
 
 
+def foreground_match(windows: list[WindowRef], hwnd: int) -> WindowRef | None:
+    """Choose only a verified app window currently owned by the foreground."""
+    matches = [window for window in windows if window.hwnd == hwnd]
+    return matches[0] if len(matches) == 1 else None
+
+
 class Win32WindowFinder:
     def __init__(self) -> None:
         self.user = ctypes.WinDLL("user32", use_last_error=True)
@@ -25,6 +31,8 @@ class Win32WindowFinder:
         self.callback = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_ssize_t)
         self.user.EnumWindows.restype = ctypes.c_bool
         self.user.EnumWindows.argtypes = [self.callback, ctypes.c_ssize_t]
+        self.user.GetForegroundWindow.restype = ctypes.c_void_p
+        self.user.GetForegroundWindow.argtypes = []
         self.user.IsWindowVisible.restype = ctypes.c_bool
         self.user.IsWindowVisible.argtypes = [ctypes.c_void_p]
         self.user.GetAncestor.restype = ctypes.c_void_p
@@ -48,14 +56,12 @@ class Win32WindowFinder:
         while time.monotonic() < deadline:
             check()
             windows = self._matching(spec)
-            if len(windows) == 1:
-                return windows[0]
-            if len(windows) > 1:
-                raise OSError("multiple matching application windows")
+            if (foreground := foreground_match(windows, self.user.GetForegroundWindow())) is not None:
+                return foreground
             time.sleep(0.1)
 
         check()
-        raise OSError("the application did not expose one verified window")
+        raise OSError("the application did not focus a verified window")
 
     def _matching(self, spec: AppSpec) -> list[WindowRef]:
         windows: list[WindowRef] = []

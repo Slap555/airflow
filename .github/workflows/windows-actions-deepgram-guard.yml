@@ -30,5 +30,5 @@ jobs:
           version: '0.13.10'
           python-version: '3.12'
       - run: uv sync --locked --python 3.12
-      - run: uv run --no-sync python -m pytest -q tests/transcription/test_deepgram.py tests/transcription/test_whisper_cpu.py tests/host/test_windows_voiceprovider.py tests/host/test_windows_preview.py tests/host/test_windows_dictation.py tests/protocol/test_wire.py tests/host/test_windows_continuous.py tests/host/test_windows_apps.py tests/host/test_windows_bridge.py
+      - run: uv run --no-sync python -m pytest -q tests/transcription/test_deepgram.py tests/transcription/test_whisper_cpu.py tests/host/test_windows_voiceprovider.py tests/host/test_windows_preview.py tests/host/test_windows_dictation.py tests/protocol/test_wire.py tests/host/test_windows_continuous.py tests/host/test_windows_apps.py tests/host/test_windows_bridge.py tests/host/test_windows_open_transition.py tests/host/test_windows_opendiag.py
       - run: uv run --no-sync python tools/checks/sizes.py
