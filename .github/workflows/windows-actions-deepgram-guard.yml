@@ -16,6 +16,7 @@ jobs:
       - run: cargo test --locked --manifest-path clients/windows/native/Cargo.toml
       - run: cargo test --locked --manifest-path clients/windows/native/Cargo.toml --features desktop-input
       - run: cargo build --locked --manifest-path clients/windows/native/Cargo.toml --features desktop-input
+      - run: cargo test --locked --manifest-path clients/windows/wire/Cargo.toml
       - run: cargo test --locked --manifest-path clients/windows/transport/Cargo.toml
       - uses: actions/setup-node@v4
         with:
