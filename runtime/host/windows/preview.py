@@ -248,7 +248,7 @@ class VoicePreview:
 
         self.on_event("state", {"value": "thinking"})
         self._note(wording["thinking"], 120)
-        self._require_focus(screen)
+        self._check()
         if not text.strip():
             raise PreviewFailure(Reason.NO_SPEECH)
 
@@ -264,12 +264,13 @@ class VoicePreview:
             self._open_app(opening, text, None)
             return
         model_step(lambda: selector.prime(screen.snapshot), Reason.SELECTOR)
-        self._require_focus(screen)
+        self._check()
         actions = model_step(lambda: list(selector.plan(code, text, screen.snapshot, [])), Reason.SELECTOR)
-        self._require_focus(screen)
+        self._check()
         if (name := select_open(actions)) is not None:
             self._open_app(name, text, getattr(getattr(selector, "last", None), "text", None))
             return
+        self._require_focus(screen)
         self._show_target(screen, select_target(actions), wording, watcher)
 
     def _open_app(self, name: str, transcript: str, qwen_raw: str | None) -> None:

@@ -66,6 +66,22 @@ def test_unnamed_or_unlisted_app_never_launches(tmp_path: Path) -> None:
     assert not named_in_speech("calculadora", "Abre la calculadoramente")
 
 
+def test_model_english_alias_requires_the_same_app_to_be_spoken_in_spanish(tmp_path: Path) -> None:
+    executable = tmp_path / "calc.exe"
+    executable.touch()
+    spec = AppSpec("calculator", executable, executable, tmp_path / "WindowsApps")
+    launches: list[Path] = []
+    apps = WindowsApps(Pin(PinnedWindow(10, 11, (42, 10))), installed={"calculator": spec},
+                       finder=Finder(WindowRef(10, 11)), launch=launches.append)
+
+    apps.open("Calculator", "Por favor abre la calculadora ahora")
+
+    assert launches == [executable]
+    with pytest.raises(PermissionError):
+        apps.open("Calculator", "Abre el Bloc de notas")
+    assert launches == [executable]
+
+
 def test_changed_window_after_native_pin_is_rejected(tmp_path: Path) -> None:
     executable = tmp_path / "notepad.exe"
     executable.touch()
