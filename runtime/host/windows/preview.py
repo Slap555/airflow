@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Protocol
 
@@ -23,8 +23,9 @@ from .feedback import PreviewFailure, Reason, explain_microphone, model_step, ob
 from .catalog import spoken_open
 from .escape import NativeEscapeWatcher
 from .host import WindowsHost
-from .preview_audio import MAX_CAPTURE_SECONDS, record
+from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
 from .preview_screen import PreviewScreen
+from .selection import select_open, select_target
 from .voiceprovider import select_speech
 
 FOCUS_DELAY_SECONDS = 3
@@ -68,27 +69,6 @@ def _copy(language: str) -> dict[str, str]:
     return translations[language if language in LANGUAGES else
                         next((tag.split("-")[0] for tag in system_language_tags()
                               if tag.split("-")[0] in LANGUAGES), "en")]
-
-
-def select_target(actions: Sequence[Action]) -> int | None:
-    """Only a single checked press with optional done is a supported preview."""
-    if not actions or len(actions) > 2:
-        return None
-    if actions[0].line() != f"press #{actions[0].target}" or actions[0].target is None:
-        return None
-    if len(actions) == 2 and actions[1].line() != "done":
-        return None
-
-    return actions[0].target
-
-
-def select_open(actions: Sequence[Action]) -> str | None:
-    """Allow one explicit application opening with an optional terminal done."""
-    if not actions or len(actions) > 2 or actions[0].verb != "open_app" or not actions[0].text:
-        return None
-    if len(actions) == 2 and actions[1].line() != "done":
-        return None
-    return actions[0].text
 
 
 class PreviewCancelled(Exception):
@@ -241,14 +221,21 @@ class VoicePreview:
         speech, selector = self._models
         self.on_event("state", {"value": "listening"})
         self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
-        audio = self.capture(lambda: self._require_focus(screen))
-        self._require_focus(screen)
-        if audio.size == 0:
-            raise PreviewFailure(Reason.NO_SPEECH)
+        from transcription.portable.deepgram import DeepgramSpeech
+        if isinstance(speech, DeepgramSpeech):
+            text = model_step(lambda: record_stream(
+                lambda: self._require_focus(screen),
+                lambda chunks: speech.stream(chunks, language, lambda: self._require_focus(screen))),
+                Reason.TRANSCRIPTION)
+        else:
+            audio = self.capture(lambda: self._require_focus(screen))
+            self._require_focus(screen)
+            if audio.size == 0:
+                raise PreviewFailure(Reason.NO_SPEECH)
+            text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
 
         self.on_event("state", {"value": "thinking"})
         self._note(wording["thinking"], 120)
-        text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
         self._require_focus(screen)
         if not text.strip():
             raise PreviewFailure(Reason.NO_SPEECH)

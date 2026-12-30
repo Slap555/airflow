@@ -75,3 +75,10 @@ def record(check: Callable[[], None]) -> np.ndarray:
     check()
     with Mic(stream=_open_native_rate) as microphone:
         return collect(microphone, check)
+
+
+def record_stream(check: Callable[[], None], consume: Callable[[Iterable[np.ndarray]], str]) -> str:
+    """Keep the microphone open while the cloud provider confirms a turn."""
+    check()
+    with Mic(stream=_open_native_rate) as microphone:
+        return consume(microphone)
