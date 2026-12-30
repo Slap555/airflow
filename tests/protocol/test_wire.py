@@ -65,6 +65,8 @@ def test_a_line_over_one_mib_is_rejected():
 def test_the_version_is_the_integer_one():
     assert wire.decode('{"v":1,"type":"start"}') == wire.Start()
     assert wire.encode(wire.Start()) == '{"v":1,"type":"start"}'
+    assert wire.decode('{"v":1,"type":"dictate"}') == wire.Dictate()
+    assert wire.encode(wire.Dictate()) == '{"v":1,"type":"dictate"}'
 
 
 # --------------------------------------------------------------------- the schema

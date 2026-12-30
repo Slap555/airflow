@@ -25,7 +25,7 @@ SCREEN_READS = frozenset({"screen.focused", "screen.tree", "screen.geometry",
                           "screen.pinned_tree", "screen.pinned_geometry"})
 
 TEST_INPUT_OPERATIONS = frozenset({"guard.start_test", "input.key", "input.text", "input.mouse"})
-ACTION_OPERATIONS = frozenset({"input.target_click", "input.target_invoke"})
+ACTION_OPERATIONS = frozenset({"input.target_click", "input.target_invoke", "input.target_text"})
 
 
 class NativeCallError(OSError):

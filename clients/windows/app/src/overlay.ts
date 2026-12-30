@@ -6,7 +6,7 @@ import { voiceMessage, type VoiceFeedback } from "./voicecopy";
 
 type Frame = [number, number, number, number];
 type Mark = { shape: string; frame: Frame | null; label: string };
-type VoiceIndicator = { feedback: VoiceFeedback; spanish: boolean | null };
+type VoiceIndicator = { feedback: VoiceFeedback; spanish: boolean | null; dictation: boolean };
 type View = { voice: VoiceIndicator | null; marks: Mark[]; capture_excluded: boolean; error: string | null };
 
 const canvas = document.querySelector<HTMLCanvasElement>("#marks")!;
@@ -19,7 +19,11 @@ function renderVoice(indicator: VoiceIndicator | null) {
   if (!indicator) return;
   const { feedback, spanish } = indicator;
   voice.dataset.stage = feedback.stage;
-  voiceText.textContent = voiceMessage(feedback, spanish ?? navigator.language.startsWith("es"));
+  const isSpanish = spanish ?? navigator.language.startsWith("es");
+  const message = indicator.dictation && feedback.stage === "processing"
+    ? (isSpanish ? "Transcribiendo…" : "Transcribing…") : voiceMessage(feedback, isSpanish);
+  voiceText.textContent = (indicator.dictation ? (isSpanish ? "Dictado · " : "Dictation · ")
+    : (isSpanish ? "Acciones · " : "Actions · ")) + message;
 }
 
 // Design.swift, Geometry.swift and Marks/Annotation.swift.

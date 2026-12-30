@@ -16,6 +16,7 @@ pub use native::prepare_thread;
 struct VoiceIndicator {
     feedback: Feedback,
     spanish: Option<bool>,
+    dictation: bool,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -75,6 +76,7 @@ pub fn install(app: &App) {
             let voice = snapshot.as_ref().and_then(|status| {
                 status.voice.is_visible(status.voice_active, Instant::now()).then(|| VoiceIndicator {
                     feedback: status.voice.clone(),
+                    dictation: handle.state::<Core>().dictation.load(Ordering::Acquire),
                     spanish: status.ready.as_ref().and_then(|ready| match ready.settings.language.as_str() {
                         "es" => Some(true), "en" => Some(false), _ => None,
                     }),

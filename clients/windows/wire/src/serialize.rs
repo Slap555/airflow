@@ -75,6 +75,7 @@ impl Command {
             Self::ConfirmReply(reply) => flatten(&mut fields, reply)?,
             Self::LearnedExport(file) | Self::LearnedImport(file) => flatten(&mut fields, file)?,
             Self::Start
+            | Self::Dictate
             | Self::Stop
             | Self::Cancel
             | Self::PermissionsCheck

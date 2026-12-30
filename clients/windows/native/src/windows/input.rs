@@ -48,6 +48,30 @@ pub(super) fn send(target: &Target, generation: u64, batches: &[Batch]) -> Resul
     result
 }
 
+pub(super) fn send_action(
+    target: &Target, generation: u64, batches: &[Batch],
+    mut read: impl FnMut() -> Result<Target, &'static str>,
+) -> Result<(), &'static str> {
+    let session = guard::action_session(generation)?;
+    let _delivery = DELIVERY.lock().map_err(|_| "keyboard delivery unavailable")?;
+    let result = deliver(target, batches, || session.armed(), || read(), |batch| {
+        require_released_modifiers()?;
+        focus::verify_window(target)?;
+        if !session.armed() { return Err("stop guard is not armed"); }
+        let events = events(batch);
+        let count = unsafe { SendInput(&events, size_of::<INPUT>() as i32) };
+        if count as usize != events.len() {
+            if let Some(release) = partial_release(&events, count as usize) {
+                let _ = unsafe { SendInput(&[release], size_of::<INPUT>() as i32) };
+            }
+            return Err("keyboard input rejected or partial");
+        }
+        Ok(())
+    });
+    if result.is_err() { session.stop(); }
+    result
+}
+
 pub(super) fn drain() -> Result<(), &'static str> {
     let _delivery = DELIVERY.lock().map_err(|_| "keyboard delivery unavailable")?;
     Ok(())

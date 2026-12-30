@@ -41,6 +41,7 @@ class Diagnostics:
         self.refuse = False
         self.input_enabled = False
         self.clicks: list[dict[str, object]] = []
+        self.typed: list[dict[str, object]] = []
         self.invocations: list[dict[str, object]] = []
         self.unpinned = False
 
@@ -49,6 +50,9 @@ class Diagnostics:
 
     def click_target(self, payload: dict[str, object]) -> None:
         self.clicks.append(payload)
+
+    def type_target(self, payload: dict[str, object]) -> None:
+        self.typed.append(payload)
 
     def invoke_target(self, payload: dict[str, object]) -> None:
         self.invocations.append(payload)

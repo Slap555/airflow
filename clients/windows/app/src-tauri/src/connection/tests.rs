@@ -179,14 +179,14 @@ fn choosing_no_account_removes_cloud_and_conversation_without_consent() {
 fn voice_preview_uses_existing_start_stop_and_blocks_late_marks() {
     let (mut connection, sent, events) = fake_connection();
     sent.recv_timeout(WAIT).unwrap();
-    assert!(connection.start_voice().is_err());
+    assert!(connection.start_voice(false).is_err());
     events.send(fixture("ready")).unwrap();
     wait_for(&mut connection, |status| status.phase == Phase::Ready);
 
-    connection.start_voice().unwrap();
+    connection.start_voice(false).unwrap();
     let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
     assert_eq!(command["type"], "start");
-    assert!(connection.start_voice().is_err());
+    assert!(connection.start_voice(false).is_err());
     assert!(connection.check_permissions().is_err());
 
     events.send(br#"{"v":1,"type":"state","value":"listening"}"#.to_vec()).unwrap();

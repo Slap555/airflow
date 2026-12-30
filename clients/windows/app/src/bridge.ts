@@ -12,6 +12,7 @@ export const core = {
   modelsList: (vendor: string, consent: boolean): Promise<void> =>
     invoke("models_list", { vendor, consent }),
   startVoicePreview: (): Promise<void> => invoke("start_voice_preview"),
+  setVoiceMode: (mode: "actions" | "dictation"): Promise<void> => invoke("set_voice_mode", { mode }),
   stopVoicePreview: (): Promise<void> => invoke("stop_voice_preview"),
   previewOverlay: (): Promise<void> => invoke("preview_overlay"),
   clearOverlay: (): Promise<void> => invoke("clear_overlay"),

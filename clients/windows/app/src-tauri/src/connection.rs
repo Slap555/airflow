@@ -107,9 +107,9 @@ impl Connection {
         result
     }
 
-    pub fn start_voice(&mut self) -> Result<(), &'static str> {
+    pub fn start_voice(&mut self, dictation: bool) -> Result<(), &'static str> {
         self.status.lock().map_err(|_| UNAVAILABLE)?.begin_voice()?;
-        self.send(Command::Start)
+        self.send(if dictation { Command::Dictate } else { Command::Start })
     }
 
     pub fn stop_voice(&mut self) -> Result<(), &'static str> {

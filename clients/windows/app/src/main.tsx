@@ -42,6 +42,7 @@ function CorePanel({ session }: { session: Session }) {
 function Settings({ session }: { session: Session }) {
   const t = useCopy();
   const [page, setPage] = useState<Page>("general");
+  const [voiceMode, setVoiceMode] = useState<"actions" | "dictation">("actions");
   const { status, busy } = session;
   return <div className="settings-window">
     <Sidebar page={page} onPage={setPage} />
@@ -61,6 +62,10 @@ function Settings({ session }: { session: Session }) {
       {(page === "general" || page === "privacy") && <PermissionsPanel permissions={status.permissions}
         onCheck={session.checkPermissions} disabled={status.phase !== "ready" || busy} />}
       {page === "screen" && <VoicePanel feedback={status.voice} active={status.voice_active}
+        mode={voiceMode} onMode={(mode) => void session.perform(async () => {
+          await core.setVoiceMode(mode);
+          setVoiceMode(mode);
+        })}
         disabled={busy || status.phase !== "ready"}
         onStart={() => void session.perform(core.startVoicePreview)}
         onStop={() => void session.perform(core.stopVoicePreview)} />}

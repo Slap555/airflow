@@ -53,6 +53,7 @@ fn a_stored_key_rides_the_line_unchanged() {
 fn the_unit_commands_have_no_payload() {
     for kind in [
         "start",
+        "dictate",
         "stop",
         "cancel",
         "permissions_check",

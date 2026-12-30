@@ -35,6 +35,7 @@ pub struct KeySet {
 pub enum Command {
     Hello(Hello),
     Start,
+    Dictate,
     Stop,
     Cancel,
     Say(Say),
@@ -80,6 +81,7 @@ impl Command {
         match self {
             Self::Hello(_) => "hello",
             Self::Start => "start",
+            Self::Dictate => "dictate",
             Self::Stop => "stop",
             Self::Cancel => "cancel",
             Self::Say(_) => "say",
@@ -112,6 +114,7 @@ impl Command {
         match kind {
             "hello" => Ok(Self::Hello(parse_hello(map)?)),
             "start" => Ok(Self::Start),
+            "dictate" => Ok(Self::Dictate),
             "stop" => Ok(Self::Stop),
             "cancel" => Ok(Self::Cancel),
             "say" => Ok(Self::Say(parse_say(map)?)),
