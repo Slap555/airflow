@@ -248,7 +248,8 @@ confirmation UI is introduced.
 The existing Screen card keeps the latest read-only voice result until the
 next explicit preview. A nonactivating, click-through status bubble uses
 the original Airflow typography, warm ink and waveform dimensions while
-settings is hidden. Listening ends after a short silence, with a 30-second
+settings is hidden. The compact status bubble sits near the top of the display.
+Listening ends after a short silence, with a 30-second
 safety limit; the bubble shows loading, processing, success,
 cancellation or a localized error. The terminal bubble is timed, while
 the settings card retains the result. Stops from the physical observer

@@ -1,7 +1,41 @@
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; pointer-events: none; }
 canvas { display: block; width: 100%; height: 100%; }
 
-/* AirflowUI Design: 96-point bottom inset, 14-point body and warm ink. */
-.voice-bubble { position: absolute; bottom: 96px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); width: max-content; min-height: 42px; padding: 8px 14px; background: #1C1B1A; color: #FFFFFF; border-radius: 14px; font: 600 13.5px Figtree, Segoe UI, sans-serif; }
+.voice-bubble {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  max-width: min(440px, calc(100% - 24px));
+  width: max-content;
+  min-height: 42px;
+  padding: 6px 17px 6px 10px;
+  background: rgba(25, 24, 23, .94);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 999px;
+  box-shadow: 0 12px 36px rgba(20, 18, 17, .22), inset 0 1px rgba(255, 255, 255, .12);
+  backdrop-filter: blur(18px);
+  font: 600 13.5px Figtree, Segoe UI, sans-serif;
+  white-space: nowrap;
+}
 .voice-bubble[hidden] { display: none; }
 .voice-bubble:not([data-stage="listening"]) .voice-wave { display: none; }
+.voice-bubble::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #E8742A;
+  box-shadow: 0 0 0 4px rgba(232, 116, 42, .16);
+  flex: 0 0 8px;
+}
+.voice-bubble[data-stage="listening"]::before { animation: voice-pulse 1.3s ease-in-out infinite; }
+.voice-bubble[data-stage="processing"]::before { background: #F6B75B; animation: voice-pulse .8s ease-in-out infinite; }
+.voice-bubble[data-stage="error"]::before { background: #EF7D72; }
+.voice-bubble[data-stage="success"]::before { background: #A7D9B2; }
+@keyframes voice-pulse { 50% { box-shadow: 0 0 0 7px rgba(232, 116, 42, .08); } }
+@media (prefers-reduced-motion: reduce) { .voice-bubble::before { animation: none; } }
