@@ -260,6 +260,12 @@ UIA labels or raw transcription are exposed in the feedback.
 
 ### Optional cloud speech recognition
 
+Whisper can read personal terms from `%LOCALAPPDATA%\Airflow\vocabulary.json`
+(next to the `models` directory). Create an editable JSON array such as
+`["Calculadora", "siete", "Bloc de notas"]`. Airflow validates its size and
+uses the terms as an initial transcription prompt; it does not send this file
+to Deepgram or add it to the payload. Changes apply on the next utterance.
+
 Whisper remains the default and works offline. An explicit cloud voice choice
 can use Deepgram Nova-3 for transcription after the local endpointer closes a
 spoken turn. The selector and screen reads remain local. The request sends

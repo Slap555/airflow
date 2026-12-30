@@ -23,7 +23,7 @@ def test_whisper_folder_requires_local_weights(tmp_path: Path, monkeypatch: pyte
 
 
 @pytest.mark.parametrize("language", ["en", "es", "auto"])
-def test_whisper_transcribes_bounded_audio_without_translation(language: str) -> None:
+def test_whisper_transcribes_bounded_audio_without_translation(language: str, tmp_path: Path) -> None:
     options = {}
 
     class Processor:
@@ -41,6 +41,7 @@ def test_whisper_transcribes_bounded_audio_without_translation(language: str) ->
         return "tokens"
 
     speech = WhisperCPU.__new__(WhisperCPU)
+    speech.vocabulary = tmp_path / "vocabulary.json"
     speech.processor = Processor()
     speech.model = SimpleNamespace(generate=generate)
     speech.torch = SimpleNamespace(inference_mode=nullcontext)
@@ -54,3 +55,29 @@ def test_whisper_transcribes_bounded_audio_without_translation(language: str) ->
         speech.transcribe(np.empty(0, dtype=np.float32), language)
     with pytest.raises(ValueError):
         speech.transcribe(np.ones(MAX_AUDIO_SECONDS * 16000 + 1, dtype=np.float32), language)
+
+
+def test_whisper_passes_personal_terms_as_initial_prompt(tmp_path: Path) -> None:
+    vocabulary = tmp_path / "vocabulary.json"
+    vocabulary.write_text('["Calculadora", "siete"]', encoding="utf-8")
+    options = {}
+
+    class Processor:
+        def __call__(self, audio, **kwargs):
+            return {}
+
+        def get_prompt_ids(self, prompt, *, return_tensors):
+            assert (prompt, return_tensors) == ("Calculadora, siete", "pt")
+            return "prompt tokens"
+
+        def batch_decode(self, generated, *, skip_special_tokens):
+            return ["siete"]
+
+    speech = WhisperCPU.__new__(WhisperCPU)
+    speech.vocabulary = vocabulary
+    speech.processor = Processor()
+    speech.model = SimpleNamespace(generate=lambda **kwargs: options.update(kwargs))
+    speech.torch = SimpleNamespace(inference_mode=nullcontext)
+
+    assert speech.transcribe(np.ones(16000, dtype=np.float32), "es") == "siete"
+    assert options["prompt_ids"] == "prompt tokens"

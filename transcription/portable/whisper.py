@@ -7,6 +7,7 @@ import numpy as np
 from runtime import models
 from transcription.base import SR
 from transcription.local import is_complete_model_folder
+from transcription.portable.vocabulary import prompt_for, read_vocabulary, vocabulary_path
 
 MODEL_NAME = "whisper-base"
 MAX_AUDIO_SECONDS = 30
@@ -24,7 +25,7 @@ def model_folder() -> Path:
 
 
 class WhisperCPU:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, vocabulary: Path | None = None) -> None:
         import torch
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
@@ -32,6 +33,7 @@ class WhisperCPU:
         self.torch = torch
         options = {"local_files_only": True, "trust_remote_code": False}
         self.processor = WhisperProcessor.from_pretrained(str(folder), **options)
+        self.vocabulary = vocabulary if vocabulary is not None else vocabulary_path()
         self.model = WhisperForConditionalGeneration.from_pretrained(
             str(folder), use_safetensors=True, **options).to(device="cpu", dtype=torch.float32).eval()
 
@@ -44,6 +46,9 @@ class WhisperCPU:
 
         inputs = self.processor(audio, sampling_rate=SR, return_tensors="pt", return_attention_mask=True)
         options = {} if language == "auto" else {"language": language}
+        prompt = prompt_for(read_vocabulary(self.vocabulary))
+        if prompt:
+            options["prompt_ids"] = self.processor.get_prompt_ids(prompt, return_tensors="pt")
         with self.torch.inference_mode():
             generated = self.model.generate(**inputs, task="transcribe", num_beams=1, do_sample=False,
                                             max_new_tokens=MAX_NEW_TOKENS, return_timestamps=False, **options)
