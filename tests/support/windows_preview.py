@@ -43,6 +43,7 @@ class Diagnostics:
         self.input_enabled = False
         self.clicks: list[dict[str, object]] = []
         self.typed: list[dict[str, object]] = []
+        self.refuse_text = False
         self.invocations: list[dict[str, object]] = []
         self.unpinned = False
 
@@ -53,6 +54,8 @@ class Diagnostics:
         self.clicks.append(payload)
 
     def type_target(self, payload: dict[str, object]) -> None:
+        if self.refuse_text:
+            raise OSError("native dictation refused")
         self.typed.append(payload)
 
     def invoke_target(self, payload: dict[str, object]) -> None:

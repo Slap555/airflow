@@ -65,14 +65,39 @@ def test_dictation_refuses_focus_change_before_writing(monkeypatch) -> None:
     assert host.diagnostics.typed == []
 
 
-def test_dictation_refuses_non_editable_document_before_capturing(monkeypatch) -> None:
+def test_dictation_sends_focused_document_for_native_editability_check(monkeypatch) -> None:
     monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
     host = Host()
     host.diagnostics.input_enabled = True
     host.diagnostics.focus_control_type = 50030
+    captures = 0
+
+    def capture(check):
+        nonlocal captures
+        if captures:
+            preview.stop()
+            check()
+        captures += 1
+        return np.ones(1280, dtype=np.float32)
+
     preview = VoicePreview(host, OverlayBridge(lambda _: None), lambda *_: None, language="en",
-                           load_speech=Speech,
-                           capture=lambda check: (_ for _ in ()).throw(AssertionError("microphone opened")),
+                           load_speech=Speech, capture=capture, wait=immediate_wait)
+
+    preview.start_dictation()
+    preview._thread.join(2)
+
+    assert len(host.diagnostics.typed) == 1
+    assert host.diagnostics.typed[0]["text"] == "Press Save"
+
+
+def test_document_rejected_by_native_editability_or_password_guard_never_types(monkeypatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    host.diagnostics.focus_control_type = 50030
+    host.diagnostics.refuse_text = True
+    preview = VoicePreview(host, OverlayBridge(lambda _: None), lambda *_: None, language="en",
+                           load_speech=Speech, capture=lambda check: np.ones(1280, dtype=np.float32),
                            wait=lambda seconds, check: preview.stop() if seconds == 1 else check())
 
     preview.start_dictation()

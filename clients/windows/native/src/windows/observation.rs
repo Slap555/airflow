@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::sync::{Mutex, OnceLock, mpsc};
 use serde_json::Value;
 
-use super::{dpi, focus, read_error::{Failure, Read}, read_session::Session, security, tree, uwp};
+use super::{dictation_edit, dpi, focus, read_error::{Failure, Read}, read_session::Session, security, tree, uwp};
 use crate::pointer::{PinRequest, PinnedWindow, Rect, TargetClick, TargetInvoke};
 use crate::policy::{Target, TextRequest, text_batches};
 use ::windows::Win32::Foundation::{HWND, POINT};
@@ -192,9 +192,8 @@ fn type_target(request: TextRequest, automation: &IUIAutomation) -> Result<(), &
     input::send_action(&target, request.generation, &batches, || {
         let session = Session::new(automation).map_err(|_| "dictation session unavailable")?;
         let (focused, path) = session.focused_path().map_err(|_| "dictation focus rejected")?;
-        if focused.control_type != 50004 {
-            return Err("dictation requires a text control");
-        }
+        let element = path.last().ok_or("dictation focused element unavailable")?;
+        dictation_edit::verify(element, focused.control_type)?;
         let root = path.first().ok_or("dictation root unavailable")?;
         let root_id = focus::runtime_id(root)?;
         session.verify_focus(&target, &root_id).map_err(|_| "dictation focus changed")?;

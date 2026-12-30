@@ -1,4 +1,5 @@
 mod dpi;
+mod dictation_edit;
 mod focus;
 mod guard;
 mod input;
