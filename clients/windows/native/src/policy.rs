@@ -140,6 +140,17 @@ mod tests {
     }
 
     #[test]
+    fn unicode_dictation_refuses_restricted_focus_and_stopped_generation() {
+        let batches = text_batches("siete").unwrap();
+        for reason in ["elevated process", "UIAccess process", "password_editability unknown"] {
+            assert_eq!(deliver(&target(), &batches, || true, || Err(reason),
+                |_| panic!("restricted text delivered")), Err(reason));
+        }
+        assert_eq!(deliver(&target(), &batches, || false, || Ok(target()),
+            |_| panic!("stopped text delivered")), Err("stop guard is not armed"));
+    }
+
+    #[test]
     fn target_change_and_stop_during_probe_never_send() {
         let mut changed = target();
         changed.runtime_id.push(5);
