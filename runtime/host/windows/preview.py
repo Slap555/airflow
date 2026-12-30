@@ -12,6 +12,7 @@ from transcription.langid import detect
 
 from .feedback import PreviewFailure, Reason, explain_microphone, model_step, observe
 from .catalog import spoken_open
+from .dictation import separate_turn
 from .escape import NativeEscapeWatcher
 from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
@@ -49,6 +50,8 @@ class VoicePreview:
         self._dictation = False
         self._closed = False
         self._requested_stop = False
+        self._dictation_target = None
+        self._dictation_needs_space = False
 
     def build(self) -> None:
         """Refuse the server's desktop-oriented typed-command path."""
@@ -82,6 +85,8 @@ class VoicePreview:
 
             self._requested_stop = False
             self._dictation = dictation
+            self._dictation_target = None
+            self._dictation_needs_space = False
             self.stop_flag.clear()
             self._thread = threading.Thread(target=self._run, args=(self.language,),
                                             name="airflow-windows-preview", daemon=True)
@@ -213,7 +218,10 @@ class VoicePreview:
         self.on_event("state", {"value": "thinking"})
         self._note(wording["thinking"], 120)
         check()
-        observe(lambda: self.host.actions.type_text(focused.target, text, watcher.generation))
+        typed = separate_turn(text, self._dictation_needs_space and self._dictation_target == focused.target)
+        observe(lambda: self.host.actions.type_text(focused.target, typed, watcher.generation))
+        self._dictation_target = focused.target
+        self._dictation_needs_space = not typed.endswith((" ", "\n"))
 
     def _require_focus(self, screen: PreviewScreen) -> None:
         self._check()
