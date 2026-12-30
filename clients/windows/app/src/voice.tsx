@@ -1,7 +1,7 @@
 import { useContext } from "react";
 import { Locale, useCopy } from "./copy";
 import { Icon, type IconName } from "./icons";
-import { voiceCountdown, voiceMessage, type VoiceFeedback, type VoiceStage } from "./voicecopy";
+import { voiceMessage, type VoiceFeedback, type VoiceStage } from "./voicecopy";
 
 const ICONS: Record<VoiceStage, IconName> = {
   idle: "microphone", loading: "box", listening: "waveform", processing: "sparkles",
@@ -17,7 +17,6 @@ export function VoiceStatus({ feedback }: { feedback: VoiceFeedback }) {
         : <Icon name={ICONS[feedback.stage]} size={20}/>}
     </span>
     <strong>{voiceMessage(feedback, spanish)}</strong>
-    {feedback.stage === "listening" && <span className="voice-count" aria-hidden="true">{voiceCountdown(feedback)}</span>}
   </div>;
 }
 

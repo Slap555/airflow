@@ -5,7 +5,7 @@ import type { CoreStatus } from "./protocol";
 const EMPTY: CoreStatus = {
   phase: "disconnected",
   voice_active: false,
-  voice: { stage: "idle", reason: null, remaining_ms: 0 },
+  voice: { stage: "idle", reason: null },
   ready: null,
   permissions: null,
   error: null,

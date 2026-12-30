@@ -22,7 +22,7 @@ from .feedback import PreviewFailure, Reason, explain_microphone, model_step, ob
 from .catalog import spoken_open
 from .escape import NativeEscapeWatcher
 from .host import WindowsHost
-from .preview_audio import record
+from .preview_audio import MAX_CAPTURE_SECONDS, record
 from .preview_screen import PreviewScreen
 
 FOCUS_DELAY_SECONDS = 3
@@ -238,7 +238,7 @@ class VoicePreview:
                 watcher: NativeEscapeWatcher) -> None:
         speech, selector = self._models
         self.on_event("state", {"value": "listening"})
-        self._note(wording["listening"], 7)
+        self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
         audio = self.capture(lambda: self._require_focus(screen))
         self._require_focus(screen)
         if audio.size == 0:

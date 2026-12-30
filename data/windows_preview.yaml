@@ -1,14 +1,14 @@
 en:
   loading: Preparing local CPU models…
   focus: Switch to the target window. Listening starts in 3 seconds.
-  listening: Speak now (6 seconds).
+  listening: Speak now. Listening ends after a short pause.
   thinking: Finding the control locally…
   suggested: Suggested control. No action sent.
   pressing: Checking the control before clicking.
 es:
   loading: Preparando los modelos locales en CPU…
   focus: Cambiá a la ventana objetivo. Escucho en 3 segundos.
-  listening: Hablá ahora (6 segundos).
+  listening: Hablá ahora. La escucha termina tras una pausa breve.
   thinking: Buscando el control localmente…
   suggested: Control sugerido. No se ejecutó ninguna acción.
   pressing: Verificando el control antes del clic.

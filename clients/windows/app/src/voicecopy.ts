@@ -36,15 +36,10 @@ const stages: Record<VoiceStage, readonly [string, string]> = {
 export interface VoiceFeedback {
   stage: VoiceStage;
   reason: keyof typeof reasons | null;
-  remaining_ms: number;
 }
 
 export function voiceMessage(feedback: VoiceFeedback, spanish: boolean): string {
   const index = spanish ? 1 : 0;
   if (feedback.reason && Object.hasOwn(reasons, feedback.reason)) return reasons[feedback.reason][index];
   return stages[feedback.stage]?.[index] ?? reasons.unknown[index];
-}
-
-export function voiceCountdown(feedback: VoiceFeedback): string {
-  return feedback.stage === "listening" ? Math.ceil(Math.max(0, feedback.remaining_ms) / 1000) + " s" : "";
 }

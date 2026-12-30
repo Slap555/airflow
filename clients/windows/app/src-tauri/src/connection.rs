@@ -55,7 +55,6 @@ impl Connection {
                 status.fail("The core did not answer hello in time.");
             }
             status.expire();
-            status.voice.update(Instant::now());
             status.clone()
         };
 

@@ -9,7 +9,7 @@ from transcription.base import SR
 from transcription.local import is_complete_model_folder
 
 MODEL_NAME = "whisper-base"
-MAX_AUDIO_SECONDS = 10
+MAX_AUDIO_SECONDS = 30
 MAX_NEW_TOKENS = 64
 CPU_THREADS = 8
 LANGUAGES = ("auto", "en", "es")

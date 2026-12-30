@@ -1,42 +1,43 @@
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Iterable
 
 import numpy as np
 
-from runtime.audio import CHUNK, SR, InputStream, Mic
+from runtime.audio import CHUNK, SR, Endpointer, InputStream, Mic
 from runtime.host import devices
 
 from .feedback import PreviewFailure, Reason
 
-CAPTURE_SECONDS = 6
-CHECK_INTERVAL_CHUNKS = 5
-MINIMUM_LOUD_CHUNKS = 3
-RMS_FLOOR = 0.008
-MAX_CHUNKS = CAPTURE_SECONDS * SR // CHUNK
+MAX_CAPTURE_SECONDS = 30
+MAX_CHUNKS = MAX_CAPTURE_SECONDS * SR // CHUNK
 
 
 def collect(chunks: Iterable[np.ndarray], check: Callable[[], None]) -> np.ndarray:
-    """Collect a bounded utterance, rejecting silence and checking the read-only target."""
-    recorded = []
-    loud = 0
+    """Capture one utterance until 400 ms of silence, with a 30 second safety bound."""
+    endpoint = Endpointer(learns_in_speech=False)
+    pre_roll: deque[np.ndarray] = deque(maxlen=4)
+    recorded: list[np.ndarray] = []
     for index, chunk in enumerate(chunks):
-        if index % CHECK_INTERVAL_CHUNKS == 0:
-            check()
+        check()
         samples = np.asarray(chunk, dtype=np.float32)
         if samples.shape != (CHUNK,) or not np.isfinite(samples).all():
             raise ValueError("invalid microphone chunk")
 
-        recorded.append(samples.copy())
-        loud += float(np.sqrt(np.mean(samples ** 2))) >= RMS_FLOOR
-        if len(recorded) >= MAX_CHUNKS:
+        boundary = endpoint.feed(samples)
+        if boundary == "start":
+            recorded.extend(pre_roll)
+            pre_roll.clear()
+        if recorded or boundary == "start":
+            recorded.append(samples.copy())
+        else:
+            pre_roll.append(samples.copy())
+        if boundary == "end" or index + 1 >= MAX_CHUNKS:
             break
 
     check()
-    if loud < MINIMUM_LOUD_CHUNKS:
-        return np.empty(0, dtype=np.float32)
-
-    return np.concatenate(recorded)
+    return np.concatenate(recorded) if recorded else np.empty(0, dtype=np.float32)
 
 
 def normalize_chunk(samples: np.ndarray, sample_rate: int) -> np.ndarray:

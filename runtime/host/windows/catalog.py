@@ -22,18 +22,18 @@ class AppSpec:
 
     def accepts(self, image: Path, window_class: str, hosted_image: Path | None) -> bool:
         """Match the exact installed app and its hosted provider, if any."""
-        if self.window_class and self.window_class != window_class:
-            return False
-
         direct = str(image).casefold() == str(self.window_image).casefold()
         packaged = self.package is not None and self._package_image(image, self.package)
+        if self.window_class and self.window_class != window_class and not packaged:
+            return False
         if not (direct or packaged):
             return False
 
         if self.hosted_package is None:
             return hosted_image is None
 
-        return hosted_image is not None and self._package_image(hosted_image, self.hosted_package)
+        return (packaged and hosted_image is None or
+                direct and hosted_image is not None and self._package_image(hosted_image, self.hosted_package))
 
     def _package_image(self, image: Path, package: str) -> bool:
         try:
@@ -73,11 +73,14 @@ def spoken_open(speech: str, language: str) -> str | None:
     if language not in ("en", "es"):
         return None
     with (Path(lang.ROOT) / "data" / "windows_open.yaml").open(encoding="utf-8") as stream:
-        routes = yaml.safe_load(stream)[language]
+        translations = yaml.safe_load(stream)
 
     normalized = fold_name(speech)
-    return next((alias for alias, phrases in routes.items()
-                 if any(normalized == fold_name(phrase) for phrase in phrases)), None)
+    for locale in (language, "es" if language == "en" else "en"):
+        for alias, phrases in translations[locale].items():
+            if any(normalized == fold_name(phrase) for phrase in phrases):
+                return alias
+    return None
 
 
 def known_apps(system: Path, windows: Path, program_files: Path, program_files_x86: Path) -> dict[str, AppSpec]:
@@ -88,7 +91,8 @@ def known_apps(system: Path, windows: Path, program_files: Path, program_files_x
     edge = edge_root / "Microsoft" / "Edge" / "Application" / "msedge.exe"
     return {
         "calculator": AppSpec("calculator", system / "calc.exe", system / "ApplicationFrameHost.exe",
-                              packages, "ApplicationFrameWindow", hosted_package="Microsoft.WindowsCalculator"),
+                              packages, "ApplicationFrameWindow", package="Microsoft.WindowsCalculator",
+                              hosted_package="Microsoft.WindowsCalculator"),
         "notepad": AppSpec("notepad", system / "notepad.exe", system / "notepad.exe",
                            packages, package="Microsoft.WindowsNotepad"),
         "edge": AppSpec("edge", edge, edge, packages),

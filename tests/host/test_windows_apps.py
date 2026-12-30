@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from runtime.host.windows.catalog import AppSpec, named_in_speech, spoken_open
+from runtime.host.windows.catalog import AppSpec, known_apps, named_in_speech, spoken_open
 from runtime.host.windows.launch import WindowsApps
 from runtime.host.windows.pinned import PinnedWindow, parse_pinned
 from runtime.host.windows.window import WindowRef
@@ -131,6 +131,19 @@ def test_packaged_app_requires_a_known_package_and_exact_executable(tmp_path: Pa
     assert not spec.accepts(frame, "ApplicationFrameWindow", None)
 
 
+def test_calculator_catalog_accepts_only_its_verified_packaged_window(tmp_path: Path) -> None:
+    spec = known_apps(tmp_path, tmp_path, tmp_path / "Program Files", tmp_path / "Program Files (x86)")[
+        "calculator"]
+    calculator = spec.windows_apps / "Microsoft.WindowsCalculator_123" / "CalculatorApp.exe"
+    unrelated = spec.windows_apps / "Microsoft.Other_123" / "CalculatorApp.exe"
+
+    assert spec.accepts(calculator, "WinUIDesktopWin32WindowClass", None)
+    assert spec.accepts(spec.window_image, "ApplicationFrameWindow", calculator)
+    assert not spec.accepts(unrelated, "WinUIDesktopWin32WindowClass", None)
+    assert not spec.accepts(spec.window_image, "OtherClass", calculator)
+    assert not spec.accepts(calculator, "WinUIDesktopWin32WindowClass", unrelated)
+
+
 def test_pinned_reply_refuses_missing_or_malformed_identity() -> None:
     assert parse_pinned({"hwnd": 10, "frame_pid": 11, "root_runtime_id": [42, 10]}) == PinnedWindow(
         10, 11, (42, 10))
@@ -147,3 +160,7 @@ def test_spoken_open_routes_only_complete_requests_in_each_language() -> None:
     assert spoken_open("Open calculator and send a message", "en") is None
     assert spoken_open("Run cmd", "en") is None
     assert named_in_speech("calculadora", "Abre la Calculadora.")
+    assert spoken_open("Abre la Calculadora", "en") == "calculadora"
+    assert spoken_open("Abre el Bloc de notas", "es") == "bloc de notas"
+    assert spoken_open("Abre Edge", "es") == "edge"
+    assert spoken_open("Abre el Explorador", "es") == "explorador"

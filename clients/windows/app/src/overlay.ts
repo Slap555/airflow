@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import "./font.css";
 import "./overlay.css";
 import "./voice.css";
-import { voiceCountdown, voiceMessage, type VoiceFeedback } from "./voicecopy";
+import { voiceMessage, type VoiceFeedback } from "./voicecopy";
 
 type Frame = [number, number, number, number];
 type Mark = { shape: string; frame: Frame | null; label: string };
@@ -13,7 +13,6 @@ const canvas = document.querySelector<HTMLCanvasElement>("#marks")!;
 const context = canvas.getContext("2d")!;
 const voice = document.querySelector<HTMLDivElement>("#voice-state")!;
 const voiceText = document.querySelector<HTMLSpanElement>("#voice-text")!;
-const voiceTime = document.querySelector<HTMLSpanElement>("#voice-time")!;
 
 function renderVoice(indicator: VoiceIndicator | null) {
   voice.hidden = !indicator;
@@ -21,7 +20,6 @@ function renderVoice(indicator: VoiceIndicator | null) {
   const { feedback, spanish } = indicator;
   voice.dataset.stage = feedback.stage;
   voiceText.textContent = voiceMessage(feedback, spanish ?? navigator.language.startsWith("es"));
-  voiceTime.textContent = voiceCountdown(feedback);
 }
 
 // Design.swift, Geometry.swift and Marks/Annotation.swift.

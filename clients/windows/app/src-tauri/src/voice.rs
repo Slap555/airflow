@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 use airflow_wire::CoreState;
 use serde::Serialize;
 
-const CAPTURE: Duration = Duration::from_secs(6);
 const RESULT: Duration = Duration::from_secs(6);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -56,29 +55,19 @@ impl Reason {
 pub struct Feedback {
     pub stage: Stage,
     pub reason: Option<Reason>,
-    pub remaining_ms: u64,
-    #[serde(skip)]
-    listening_since: Option<Instant>,
     #[serde(skip)]
     visible_until: Option<Instant>,
 }
 
 impl Default for Feedback {
     fn default() -> Self {
-        Self { stage: Stage::Idle, reason: None, remaining_ms: 0,
-            listening_since: None, visible_until: None }
+        Self { stage: Stage::Idle, reason: None, visible_until: None }
     }
 }
 
 impl Feedback {
     pub fn begin(&mut self) {
         *self = Self { stage: Stage::Loading, ..Self::default() };
-    }
-
-    pub fn update(&mut self, now: Instant) {
-        self.remaining_ms = self.listening_since.map(|since|
-            CAPTURE.saturating_sub(now.saturating_duration_since(since)).as_millis() as u64
-        ).unwrap_or(0);
     }
 
     pub fn is_visible(&self, active: bool, now: Instant) -> bool {
@@ -126,16 +115,10 @@ impl Feedback {
         match state {
             CoreState::Loading => self.begin(),
             CoreState::Listening => {
-                if self.stage != Stage::Listening {
-                    self.stage = Stage::Listening;
-                    self.listening_since = Some(now);
-                    self.update(now);
-                }
+                self.stage = Stage::Listening;
             }
             CoreState::Thinking | CoreState::Acting => {
                 self.stage = Stage::Processing;
-                self.listening_since = None;
-                self.remaining_ms = 0;
             }
             _ => {}
         }
@@ -148,16 +131,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn countdown_uses_the_original_listening_event_and_clamps_at_zero() {
+    fn listening_remains_active_until_the_core_changes_state() {
         let now = Instant::now();
         let mut feedback = Feedback::default();
         feedback.begin();
         feedback.receive(CoreState::Listening, false, now);
         feedback.receive(CoreState::Listening, false, now + Duration::from_secs(2));
-        feedback.update(now + Duration::from_secs(3));
-        assert_eq!(feedback.remaining_ms, 3000);
-        feedback.update(now + Duration::from_secs(7));
-        assert_eq!(feedback.remaining_ms, 0);
+        assert_eq!(feedback.stage, Stage::Listening);
+        feedback.receive(CoreState::Listening, false, now + Duration::from_secs(7));
+        assert_eq!(feedback.stage, Stage::Listening);
         feedback.receive(CoreState::Thinking, false, now + Duration::from_secs(7));
         assert_eq!(feedback.stage, Stage::Processing);
     }

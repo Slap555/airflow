@@ -4,5 +4,4 @@ canvas { display: block; width: 100%; height: 100%; }
 /* AirflowUI Design: 96-point bottom inset, 14-point body and warm ink. */
 .voice-bubble { position: absolute; bottom: 96px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); width: max-content; min-height: 42px; padding: 8px 14px; background: #1C1B1A; color: #FFFFFF; border-radius: 14px; font: 600 13.5px Figtree, Segoe UI, sans-serif; }
 .voice-bubble[hidden] { display: none; }
-.voice-bubble:not([data-stage="listening"]) .voice-wave, .voice-bubble:not([data-stage="listening"]) #voice-time { display: none; }
-#voice-time { font-variant-numeric: tabular-nums; white-space: nowrap; opacity: .78; font-size: 12.5px; }
+.voice-bubble:not([data-stage="listening"]) .voice-wave { display: none; }

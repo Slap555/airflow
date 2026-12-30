@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from transcription.portable.whisper import WhisperCPU, model_folder
+from transcription.portable.whisper import MAX_AUDIO_SECONDS, WhisperCPU, model_folder
 
 
 def test_whisper_folder_requires_local_weights(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -53,4 +53,4 @@ def test_whisper_transcribes_bounded_audio_without_translation(language: str) ->
     with pytest.raises(ValueError):
         speech.transcribe(np.empty(0, dtype=np.float32), language)
     with pytest.raises(ValueError):
-        speech.transcribe(np.ones(160001, dtype=np.float32), language)
+        speech.transcribe(np.ones(MAX_AUDIO_SECONDS * 16000 + 1, dtype=np.float32), language)

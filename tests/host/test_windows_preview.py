@@ -68,12 +68,35 @@ def test_native_rate_conversion(rate: int) -> None:
     assert np.allclose(normalized, 0.25)
 
 
+def test_capture_waits_for_a_pause_even_after_six_seconds() -> None:
+    loud = np.full(1280, 0.03, dtype=np.float32)
+    quiet = np.zeros(1280, dtype=np.float32)
+    audio = collect([quiet] * 4 + [loud] * 85 + [quiet] * 5 + [loud] * 10, lambda: None)
+
+    assert audio.size == 93 * 1280
+
+
 def test_capture_is_bounded_and_silence_is_not_transcribed() -> None:
     checks = []
     chunks = [np.full(1280, 0.03, dtype=np.float32)] * (MAX_CHUNKS + 5)
     assert collect(chunks, lambda: checks.append(True)).size == MAX_CHUNKS * 1280
-    assert len(checks) > 1
+    assert len(checks) >= MAX_CHUNKS
     assert collect([np.zeros(1280, dtype=np.float32)] * MAX_CHUNKS, lambda: None).size == 0
+
+
+def test_capture_checks_stop_each_chunk() -> None:
+    checks = 0
+
+    def stop() -> None:
+        nonlocal checks
+        checks += 1
+        if checks == 3:
+            raise InterruptedError("stop")
+
+    with pytest.raises(InterruptedError, match="stop"):
+        collect([np.ones(1280, dtype=np.float32)] * 100, stop)
+
+    assert checks == 3
 
 
 def test_voice_to_selector_to_wire_overlay_never_executes_or_leaks_transcript() -> None:
