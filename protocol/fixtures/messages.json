@@ -2,6 +2,7 @@
   "client_to_core": [
     {"v": 1, "type": "hello", "client": "airflow-macos", "client_version": "0.2.0"},
     {"v": 1, "type": "start"},
+    {"v": 1, "type": "dictate"},
     {"v": 1, "type": "stop"},
     {"v": 1, "type": "cancel"},
     {"v": 1, "type": "say", "text": "abrí la calculadora"},
