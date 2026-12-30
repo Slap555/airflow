@@ -5,6 +5,7 @@ from dataclasses import replace
 import numpy as np
 
 from runtime.host.windows.preview import VoicePreview
+from runtime.host.windows.dictation import separate_turn
 from runtime.overlaybridge import OverlayBridge
 from tests.support.windows_preview import TARGET, Host, Speech, immediate_wait
 
@@ -104,3 +105,37 @@ def test_document_rejected_by_native_editability_or_password_guard_never_types(m
     preview._thread.join(2)
 
     assert host.diagnostics.typed == []
+
+
+def test_consecutive_dictation_turns_insert_one_space_after_success(monkeypatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    captures = 0
+
+    def capture(check):
+        nonlocal captures
+        captures += 1
+        if captures == 3:
+            preview.stop()
+            check()
+        return np.ones(1280, dtype=np.float32)
+
+    preview = VoicePreview(host, OverlayBridge(lambda _: None), lambda *_: None, language="en",
+                           load_speech=Speech, capture=capture, wait=immediate_wait)
+
+    preview.start_dictation()
+    preview._thread.join(2)
+
+    assert [entry["text"] for entry in host.diagnostics.typed] == ["Press Save", " Press Save"]
+
+
+def test_turn_separator_preserves_punctuation_and_existing_whitespace() -> None:
+    assert separate_turn(". Next", True) == ". Next"
+    assert separate_turn(", next", True) == ", next"
+    assert separate_turn("; next", True) == "; next"
+    assert separate_turn(": next", True) == ": next"
+    assert separate_turn("? next", True) == "? next"
+    assert separate_turn("! next", True) == "! next"
+    assert separate_turn(" next", True) == " next"
+    assert separate_turn("Next", False) == "Next"
