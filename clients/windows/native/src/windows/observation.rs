@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::{dpi, focus, read_error::{Failure, Read}, read_session::Session, security, tree, uwp};
 use crate::pointer::{PinRequest, PinnedWindow, Rect, TargetClick, TargetInvoke};
-use crate::policy::Target;
+use crate::policy::{Target, TextRequest, text_batches};
 use ::windows::Win32::Foundation::{HWND, POINT};
 use ::windows::core::Interface;
 use ::windows::Win32::UI::Accessibility::{IUIAutomation, IUIAutomation2, IUIAutomationInvokePattern,
@@ -29,6 +29,7 @@ enum Request {
     Unpin(mpsc::SyncSender<()>),
     Invoke(TargetInvoke, mpsc::SyncSender<Result<(), &'static str>>),
     Click(TargetClick, mpsc::SyncSender<Result<(), &'static str>>),
+    Text(TextRequest, mpsc::SyncSender<Result<(), &'static str>>),
 }
 
 struct Pinned {
@@ -185,6 +186,22 @@ fn click_target(request: TargetClick, automation: &IUIAutomation) -> Result<(), 
     result
 }
 
+fn type_target(request: TextRequest, automation: &IUIAutomation) -> Result<(), &'static str> {
+    let batches = text_batches(&request.text)?;
+    let target = request.target;
+    input::send_action(&target, request.generation, &batches, || {
+        let session = Session::new(automation).map_err(|_| "dictation session unavailable")?;
+        let (focused, path) = session.focused_path().map_err(|_| "dictation focus rejected")?;
+        if ![50004, 50030].contains(&focused.control_type) {
+            return Err("dictation requires a text control");
+        }
+        let root = path.first().ok_or("dictation root unavailable")?;
+        let root_id = focus::runtime_id(root)?;
+        session.verify_focus(&target, &root_id).map_err(|_| "dictation focus changed")?;
+        Ok(focused.target)
+    })
+}
+
 fn root_id(path: &[::windows::Win32::UI::Accessibility::IUIAutomationElement]) -> Read<Vec<i32>> {
     let root = path.first().ok_or_else(|| Failure::new("root", "root_missing"))?;
     focus::runtime_id(root).map_err(|reason| Failure::new("root_identity", reason))
@@ -293,6 +310,11 @@ fn run(receiver: mpsc::Receiver<Request>) {
                     .and_then(|automation| click_target(request, automation));
                 let _ = reply.send(result);
             }
+            Request::Text(request, reply) => {
+                let result = automation.as_ref().map_err(|_| "UIA client unavailable")
+                    .and_then(|automation| type_target(request, automation));
+                let _ = reply.send(result);
+            }
         }
     }
     drop(automation);
@@ -362,6 +384,17 @@ pub(super) fn click(request: TargetClick) -> Result<(), &'static str> {
     let _exclusive = READING.try_lock().map_err(|_| "UIA worker busy")?;
     let (reply, receiver) = mpsc::sync_channel(1);
     sender()?.send(Request::Click(request, reply)).map_err(|_| "UIA worker unavailable")?;
+    receiver.recv().map_err(|_| "UIA worker unavailable")?
+}
+
+pub(super) fn type_text(request: TextRequest) -> Result<(), &'static str> {
+    if !cfg!(feature = "desktop-input") || std::env::var("AIRFLOW_ENABLE_SENDINPUT").as_deref() != Ok("1") {
+        return Err("native desktop input is disabled");
+    }
+    text_batches(&request.text)?;
+    let _exclusive = READING.try_lock().map_err(|_| "UIA worker busy")?;
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender()?.send(Request::Text(request, reply)).map_err(|_| "UIA worker unavailable")?;
     receiver.recv().map_err(|_| "UIA worker unavailable")?
 }
 

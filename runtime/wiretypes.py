@@ -65,6 +65,11 @@ class Start:
 
 
 @dataclass(frozen=True)
+class Dictate:
+    pass
+
+
+@dataclass(frozen=True)
 class Stop:
     pass
 

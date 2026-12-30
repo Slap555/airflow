@@ -88,6 +88,7 @@
       "required": ["v", "type", "client", "client_version"]
     },
     "start": {"type": "object", "properties": {"v": {"const": 1}, "type": {"const": "start"}}, "required": ["v", "type"]},
+    "dictate": {"type": "object", "properties": {"v": {"const": 1}, "type": {"const": "dictate"}}, "required": ["v", "type"]},
     "stop": {"type": "object", "properties": {"v": {"const": 1}, "type": {"const": "stop"}}, "required": ["v", "type"]},
     "cancel": {"type": "object", "properties": {"v": {"const": 1}, "type": {"const": "cancel"}}, "required": ["v", "type"]},
     "say": {

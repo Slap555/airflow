@@ -73,6 +73,11 @@ class WindowsDiagnostics:
         if not parse_boolean(self._transport.call("input.target_click", payload)):
             raise OSError("the native click was not confirmed")
 
+    def type_target(self, payload: dict[str, object]) -> None:
+        """Ask the MTA worker to revalidate focus before Unicode delivery."""
+        if not parse_boolean(self._transport.call("input.target_text", payload)):
+            raise OSError("native dictation was not confirmed")
+
     def invoke_target(self, payload: dict[str, object]) -> None:
         """Request one freshly verified background InvokePattern delivery."""
         if not parse_boolean(self._transport.call("input.target_invoke", payload)):

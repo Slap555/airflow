@@ -178,6 +178,8 @@ class Server:
                                   self._languages_now(), self._accounts_now()))
         elif isinstance(record, wire.Start):
             self._start()
+        elif isinstance(record, wire.Dictate):
+            self._start(dictation=True)
         elif isinstance(record, wire.Stop):
             self._stop()
         elif isinstance(record, wire.Cancel):
@@ -207,13 +209,14 @@ class Server:
             self._state_events.suppress()
             self._send(wire.Bye())
 
-    def _start(self) -> None:
+    def _start(self, dictation: bool = False) -> None:
         self._ensure_service()
         if not self._built:
             self._state_events.emit_transition("loading", self._status.build, self._send)
         ticket = self._state_events.begin_resume()
         try:
-            self._service.start()
+            starter = self._service.start_dictation if dictation else self._service.start
+            starter()
         except BaseException:
             self._state_events.restore_suppression(ticket)
             raise

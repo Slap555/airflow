@@ -21,6 +21,7 @@ class Reason(StrEnum):
     TRANSCRIPTION = "windows_preview_transcription"
     SELECTOR = "windows_preview_selector"
     STOP_GUARD = "windows_preview_stop_guard"
+    INPUT_DISABLED = "windows_dictation_input_disabled"
     NO_SPEECH = "windows_preview_no_speech"
     NO_TARGET = "windows_preview_no_target"
     LANGUAGE = "windows_preview_language"

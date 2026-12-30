@@ -1,21 +1,12 @@
 from __future__ import annotations
 
-import os
 import threading
-import time
-from collections.abc import Callable, Iterator
-from pathlib import Path
-from typing import Protocol
+from collections.abc import Callable
 
 import numpy as np
-import yaml
 
-from runtime import lang, models
-from runtime.actions import Action
 from runtime.audio import MicrophoneUnavailable
-from runtime.host.locale import system_language_tags
 from runtime.overlaybridge import OverlayBridge
-from runtime.snapshot import Snapshot
 from runtime.stopflag import StopFlag
 from transcription.langid import detect
 
@@ -26,76 +17,36 @@ from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
 from .preview_screen import PreviewScreen
 from .selection import select_open, select_target
-from .voiceprovider import select_speech
+from .preview_setup import Speech, Selector, build_models, build_speech, copy as _copy, wait_checked, LANGUAGES
 
 FOCUS_DELAY_SECONDS = 3
 RESULT_SECONDS = 8
-CHECK_INTERVAL_SECONDS = 0.2
 ACTION_PREVIEW_SECONDS = 0.4
 RETRY_SECONDS = 1
-LANGUAGES = ("en", "es")
 RETRYABLE = frozenset({Reason.NO_SPEECH, Reason.NO_TARGET, Reason.FOCUS_CHANGED,
                        Reason.UIA_REJECTED, Reason.UIA_FAILED})
 OnEvent = Callable[[str, dict], None]
-
-
-class Speech(Protocol):
-    def transcribe(self, audio: np.ndarray, language: str) -> str: ...
-
-
-class Selector(Protocol):
-    def prime(self, snapshot: Snapshot) -> float: ...
-    def plan(self, language: str, transcript: str, snapshot: Snapshot, history: list[str]) -> Iterator[Action]: ...
-
-
-def build_models() -> tuple[Speech, Selector]:
-    """Load only the local, CPU models; never instantiate a planner or executor."""
-    from action.prefilter import Prefilter
-    from action.torch_selector import TorchSelector
-    from transcription.portable.whisper import WhisperCPU, model_folder
-
-    selector, prefilter = models.path("selector"), models.path("prefilter")
-    if not selector or not prefilter:
-        raise FileNotFoundError("local selector or prefilter pack missing")
-
-    speech = select_speech(lambda: WhisperCPU(model_folder()), os.environ)
-    return speech, TorchSelector(selector, prefilter=Prefilter(prefilter, local_only=True))
-
-
-def _copy(language: str) -> dict[str, str]:
-    with (Path(lang.ROOT) / "data" / "windows_preview.yaml").open(encoding="utf-8") as stream:
-        translations = yaml.safe_load(stream)
-
-    return translations[language if language in LANGUAGES else
-                        next((tag.split("-")[0] for tag in system_language_tags()
-                              if tag.split("-")[0] in LANGUAGES), "en")]
 
 
 class PreviewCancelled(Exception):
     pass
 
 
-def wait_checked(seconds: float, check: Callable[[], None]) -> None:
-    """Wait while checking cancellation and foreground identity."""
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        check()
-        time.sleep(min(CHECK_INTERVAL_SECONDS, max(0, deadline - time.monotonic())))
-    check()
-
-
 class VoicePreview:
     def __init__(self, host: WindowsHost, overlay: OverlayBridge, on_event: OnEvent, *,
                  language: str = "auto", load: Callable[[], tuple[Speech, Selector]] = build_models,
+                 load_speech: Callable[[], Speech] = build_speech,
                  capture: Callable[[Callable[[], None]], np.ndarray] = record,
                  wait: Callable[[float, Callable[[], None]], None] = wait_checked) -> None:
         self.host, self.overlay, self.on_event = host, overlay, on_event
         self.language = language
-        self.load, self.capture, self.wait = load, capture, wait
+        self.load, self.load_speech, self.capture, self.wait = load, load_speech, capture, wait
         self.stop_flag = StopFlag()
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
         self._models: tuple[Speech, Selector] | None = None
+        self._speech: Speech | None = None
+        self._dictation = False
         self._closed = False
         self._requested_stop = False
 
@@ -105,6 +56,18 @@ class VoicePreview:
 
     def start(self) -> None:
         """Start one opted-in local preview without blocking the wire reader."""
+        self._start(False)
+
+    def start_dictation(self) -> None:
+        """Start an explicit text-only session with native input opt-in."""
+        self._start(True)
+
+    def _start(self, dictation: bool) -> None:
+        if dictation and not self.host.actions.is_enabled():
+            self._report(Reason.INPUT_DISABLED)
+            self.on_event("state", {"value": "idle", "failed": True})
+            return
+
         with self._lock:
             if self._closed:
                 raise PermissionError("the Windows voice preview is closed")
@@ -118,6 +81,7 @@ class VoicePreview:
                 return
 
             self._requested_stop = False
+            self._dictation = dictation
             self.stop_flag.clear()
             self._thread = threading.Thread(target=self._run, args=(self.language,),
                                             name="airflow-windows-preview", daemon=True)
@@ -168,7 +132,10 @@ class VoicePreview:
             self._check()
             self.on_event("state", {"value": "loading"})
             self._note(wording["loading"], 120)
-            if self._models is None:
+            if self._dictation:
+                if self._speech is None:
+                    self._speech = model_step(self.load_speech, Reason.MODEL_LOAD)
+            elif self._models is None:
                 self._models = model_step(self.load, Reason.MODEL_LOAD)
 
             self._check()
@@ -204,13 +171,49 @@ class VoicePreview:
         while True:
             self._check()
             try:
-                screen = observe(self.host.preview_reader.capture)
-                self._listen(screen, language, wording, watcher)
+                if self._dictation:
+                    self._dictate(language, wording, watcher)
+                else:
+                    screen = observe(self.host.preview_reader.capture)
+                    self._listen(screen, language, wording, watcher)
             except PreviewFailure as error:
                 if error.reason not in RETRYABLE or not watcher.is_healthy:
                     raise
                 self._report(error.reason)
                 self.wait(RETRY_SECONDS, self._check)
+
+    def _dictate(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
+        focused = observe(self.host.diagnostics.read_focused)
+        if focused.control_type not in (50004, 50030):
+            raise PreviewFailure(Reason.NO_TARGET)
+
+        def check() -> None:
+            self._check()
+            current = observe(self.host.diagnostics.read_focused)
+            if current != focused:
+                raise PreviewFailure(Reason.FOCUS_CHANGED)
+
+        speech = self._speech
+        self.on_event("state", {"value": "listening"})
+        self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
+        from transcription.portable.deepgram import DeepgramSpeech
+        if isinstance(speech, DeepgramSpeech):
+            text = model_step(lambda: record_stream(check, lambda chunks: speech.stream(chunks, language, check)),
+                              Reason.TRANSCRIPTION)
+        else:
+            audio = self.capture(check)
+            check()
+            if audio.size == 0:
+                raise PreviewFailure(Reason.NO_SPEECH)
+            text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
+
+        check()
+        if not text.strip():
+            raise PreviewFailure(Reason.NO_SPEECH)
+        self.on_event("state", {"value": "thinking"})
+        self._note(wording["thinking"], 120)
+        check()
+        observe(lambda: self.host.actions.type_text(focused.target, text, watcher.generation))
 
     def _require_focus(self, screen: PreviewScreen) -> None:
         self._check()

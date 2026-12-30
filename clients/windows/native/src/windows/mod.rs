@@ -105,6 +105,10 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
             observation::click(decode(payload)?)?;
             encode(&true)
         }
+        ("input", "target_text") => {
+            observation::type_text(decode(payload)?)?;
+            encode(&true)
+        }
         ("input", "target_invoke") => {
             observation::invoke(decode(payload)?)?;
             encode(&true)
@@ -147,6 +151,7 @@ mod tests {
         assert_eq!(dispatch("input", "key", request), Err("native desktop input is disabled"));
         let request = br#"{"generation":1,"target":{"hwnd":1,"focus_hwnd":1,"pid":1,"runtime_id":[1]},"text":"hello"}"#;
         assert_eq!(dispatch("input", "text", request), Err("native desktop input is disabled"));
+        assert_eq!(dispatch("input", "target_text", request), Err("native desktop input is disabled"));
         assert_eq!(crate::dispatch("system.input_enabled", b"{}"), Ok(b"false".to_vec()));
     }
 

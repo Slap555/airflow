@@ -11,7 +11,7 @@ from runtime.wiretypes import (
     SETTINGS_FIELDS as SETTINGS_FIELDS, STATES, WireError, Accounts, AccountsChanged, Action, Answer, Background, Bye,
     Cancel, Changes, ConfirmClosed, ConfirmReply, ConfirmRequest, Download, Error, Hello, HistoryClear, HistoryCleared,
     KeySet, Learned, LearnedApp, LearnedExport, LearnedImport, LearnedList, Level, Looked, Models, ModelsList, Overlay,
-    Permissions, PermissionsCheck, ProfileReload, Quit, Ready, Say, Settings, SettingsChanged, SettingsSet, Start,
+    Permissions, PermissionsCheck, ProfileReload, Quit, Ready, Say, Settings, SettingsChanged, SettingsSet, Start, Dictate,
     Spent, State, Stop, Transcript, Vendor, Warning,
 )
 
@@ -26,7 +26,7 @@ _SHARED_SETTINGS_FIELDS = (("look_always", "boolean", False, ()), ("judge", "boo
 # with the shape to recurse into. `overlay` is validated on its own because its fields follow `op`.
 _SHAPES: dict[str, tuple] = {
     "hello": (Hello, (("client", "string", True, ()), ("client_version", "string", True, ()))),
-    "start": (Start, ()),
+    "start": (Start, ()), "dictate": (Dictate, ()),
     "stop": (Stop, ()),
     "cancel": (Cancel, ()),
     "say": (Say, (("text", "string", True, ()), ("lang", "string", False, ()))),

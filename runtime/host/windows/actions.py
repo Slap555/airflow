@@ -4,6 +4,7 @@ import os
 
 from .diagnostics import WindowsDiagnostics
 from .preview_screen import PreviewReader, PreviewScreen
+from .schema import FocusTarget
 
 
 class WindowsActions:
@@ -15,6 +16,18 @@ class WindowsActions:
     def is_enabled(self) -> bool:
         """Require the explicit environment flag and a native input build."""
         return self._opted_in and self._diagnostics.is_input_enabled_in_dll()
+
+    def type_text(self, target: FocusTarget, text: str, generation: int | None) -> None:
+        """Deliver a bounded utterance only through the guarded native action path."""
+        if not self.is_enabled() or generation is None or not text or len(text) > 256:
+            raise PermissionError("native dictation is not armed")
+
+        self._diagnostics.type_target({
+            "generation": generation,
+            "target": {"hwnd": target.hwnd, "pid": target.pid, "focus_hwnd": target.focus_hwnd,
+                       "runtime_id": list(target.runtime_id)},
+            "text": text,
+        })
 
     def click(self, screen: PreviewScreen, element_id: int, generation: int | None) -> None:
         """Recheck the selected button before asking native code to recheck and click."""
