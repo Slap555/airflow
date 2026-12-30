@@ -184,7 +184,7 @@ class VoicePreview:
 
     def _dictate(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
         focused = observe(self.host.diagnostics.read_focused)
-        if focused.control_type != 50004:
+        if focused.control_type not in (50004, 50030):
             raise PreviewFailure(Reason.NO_TARGET)
 
         def check() -> None:

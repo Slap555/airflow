@@ -99,7 +99,7 @@ fn is_pattern_editable(pattern: &IUIAutomationValuePattern) -> Read<bool> {
     Ok(!readonly.as_bool())
 }
 
-fn is_editable_value(element: &IUIAutomationElement) -> Read<bool> {
+pub(super) fn is_editable_value(element: &IUIAutomationElement) -> Read<bool> {
     const AVAILABLE: &str = "password_value_pattern_available";
     let available = unsafe { element.GetCurrentPropertyValue(UIA_IsValuePatternAvailablePropertyId) }
         .map_err(|error| Failure::com(AVAILABLE, error))?;
@@ -198,6 +198,15 @@ mod tests {
     fn explicit_password_is_rejected_independently_of_role() {
         assert_eq!(explicit_password(&VARIANT::from(true)).unwrap_err().reason, "password_field");
         assert!(explicit_password(&VARIANT::from(false)).is_ok());
+    }
+
+    #[test]
+    fn document_with_password_property_is_rejected() {
+        assert_eq!(UIA_DocumentControlTypeId.0, 50030);
+        assert_eq!(explicit_password(&VARIANT::from(true)).unwrap_err().reason, "password_field");
+        let failure = verify_unknown(UIA_DocumentControlTypeId.0, VT_EMPTY.0, true,
+            || panic!("document cannot bypass password verification")).unwrap_err();
+        assert_eq!(failure.reason, "password_state_unknown");
     }
 
     #[test]
