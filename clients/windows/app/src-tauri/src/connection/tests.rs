@@ -208,6 +208,21 @@ fn voice_preview_uses_existing_start_stop_and_blocks_late_marks() {
 }
 
 #[test]
+fn selected_dictation_mode_uses_its_distinct_wire_command() {
+    let (mut connection, sent, events) = fake_connection();
+    sent.recv_timeout(WAIT).unwrap();
+    events.send(fixture("ready")).unwrap();
+    wait_for(&mut connection, |status| status.phase == Phase::Ready);
+
+    connection.start_voice(true).unwrap();
+    let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+
+    assert_eq!(command["type"], "dictate");
+    drop(events);
+    connection.shutdown();
+}
+
+#[test]
 fn preview_feedback_is_persistent_and_redacts_error_content() {
     use crate::voice::{Reason, Stage};
 
