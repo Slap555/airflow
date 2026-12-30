@@ -13,6 +13,7 @@ fn main() {
                 "preview_overlay",
                 "clear_overlay",
                 "start_voice_preview",
+                "set_voice_mode",
                 "stop_voice_preview",
             ]),
         ),

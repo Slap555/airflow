@@ -16,7 +16,8 @@ pub enum Stage {
 pub enum Reason {
     Escape, Manual, Cancelled, UiaRejected, UiaFailed, FocusChanged, NoMicrophone,
     MicrophoneDenied, MicrophoneUnavailable, ModelsMissing, ModelLoad, Transcription,
-    Selector, StopGuard, NoSpeech, NoTarget, Language, Busy, OverlayUnavailable, VoiceProvider, Unknown,
+    Selector, StopGuard, NoSpeech, NoTarget, Language, Busy, OverlayUnavailable, VoiceProvider,
+    InputDisabled, Unknown,
 }
 
 impl Reason {
@@ -42,6 +43,7 @@ impl Reason {
             Some("windows_preview_transcription") => Self::Transcription,
             Some("windows_preview_selector") => Self::Selector,
             Some("windows_preview_stop_guard") => Self::StopGuard,
+            Some("windows_dictation_input_disabled") => Self::InputDisabled,
             Some("windows_preview_no_speech") => Self::NoSpeech,
             Some("windows_preview_no_target") => Self::NoTarget,
             Some("windows_preview_language") => Self::Language,

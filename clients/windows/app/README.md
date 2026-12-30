@@ -260,6 +260,13 @@ UIA labels or raw transcription are exposed in the feedback.
 
 ### Optional cloud speech recognition
 
+The Screen panel offers Actions and Dictation. The global Ctrl+Alt+Space
+shortcut starts the selected mode. Dictation bypasses the selector and sends
+bounded Unicode text only to a freshly verified foreground text control. It
+requires a native `desktop-input` build and `AIRFLOW_ENABLE_SENDINPUT=1` in
+the core environment. It refuses unknown focus, restricted tokens, password
+controls and a stopped Escape generation. Actions keeps its existing behavior.
+
 Whisper can read personal terms from `%LOCALAPPDATA%\Airflow\vocabulary.json`
 (next to the `models` directory). Create an editable JSON array such as
 `["Calculadora", "siete", "Bloc de notas"]`. Airflow validates its size and

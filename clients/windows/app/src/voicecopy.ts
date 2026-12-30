@@ -16,6 +16,8 @@ const reasons = {
   transcription: ["Speech recognition failed.", "Falló el reconocimiento de voz."],
   selector: ["Local screen selection failed.", "Falló la selección local de pantalla."],
   stop_guard: ["The physical stop observer is unavailable.", "El observador de parada física no está disponible."],
+  input_disabled: ["Dictation needs a desktop-input build and AIRFLOW_ENABLE_SENDINPUT=1.",
+    "Dictado requiere desktop-input y AIRFLOW_ENABLE_SENDINPUT=1."],
   no_speech: ["No speech heard. Nothing happened.", "No escuché palabras. No hice nada."],
   no_target: ["No verified control found. Nothing happened.", "No encontré un control verificado. No hice nada."],
   language: ["Choose English, Spanish or automatic language.", "Elegí inglés, español o idioma automático."],

@@ -19,6 +19,7 @@ use tauri::{AppHandle, Manager, State};
 struct Core {
     connection: Mutex<Option<Connection>>,
     closing: AtomicBool,
+    dictation: AtomicBool,
 }
 
 impl Core {
@@ -46,7 +47,7 @@ impl Core {
         let main = app.get_webview_window("main").ok_or("Settings window unavailable.")?;
         main.hide().map_err(|_| "Could not hide settings before listening.")?;
         let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
-        current.as_mut().ok_or("Connect the core first.")?.start_voice()
+        current.as_mut().ok_or("Connect the core first.")?.start_voice(self.dictation.load(Ordering::Acquire))
     }
 
     fn overlay_failed(&self) -> Result<(), &'static str> {
@@ -145,6 +146,18 @@ async fn start_voice_preview(app: AppHandle, core: State<'_, Core>) -> Result<()
 }
 
 #[tauri::command]
+async fn set_voice_mode(core: State<'_, Core>, mode: String) -> Result<(), &'static str> {
+    if !matches!(mode.as_str(), "actions" | "dictation") {
+        return Err("Unknown voice mode.");
+    }
+    if core.snapshot()?.voice_active {
+        return Err("Stop listening before changing voice mode.");
+    }
+    core.dictation.store(mode == "dictation", Ordering::Release);
+    Ok(())
+}
+
+#[tauri::command]
 async fn stop_voice_preview(core: State<'_, Core>) -> Result<(), &'static str> {
     core.stop_voice()
 }
@@ -170,7 +183,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             connect_core, core_status, check_permissions, disconnect_core,
-            settings_set, key_set, models_list, start_voice_preview, stop_voice_preview, overlay::clear_overlay, overlay::overlay_view, overlay::preview_overlay
+            settings_set, key_set, models_list, start_voice_preview, stop_voice_preview, set_voice_mode,
+            overlay::clear_overlay, overlay::overlay_view, overlay::preview_overlay
         ])
         .build(tauri::generate_context!())
         .expect("initialize Airflow")
