@@ -19,6 +19,7 @@ from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
 from .preview_screen import PreviewScreen
 from .selection import select_open, select_target
+from . import tars
 from .preview_setup import Speech, Selector, build_models, build_speech, copy as _copy, wait_checked, LANGUAGES
 
 FOCUS_DELAY_SECONDS = 3
@@ -261,20 +262,19 @@ class VoicePreview:
         from runtime.transcriptmask import HIDDEN_TEXT
         self.on_event("transcript", {"text": HIDDEN_TEXT, "lang": code})
         if (opening := spoken_open(text, code)) is not None:
-            self._open_app(opening, text, None)
+            open_app(self, OpenRequest(opening, text, None))
             return
         model_step(lambda: selector.prime(screen.snapshot), Reason.SELECTOR)
         self._check()
         actions = model_step(lambda: list(selector.plan(code, text, screen.snapshot, [])), Reason.SELECTOR)
-        self._check()
         if (name := select_open(actions)) is not None:
-            self._open_app(name, text, getattr(getattr(selector, "last", None), "text", None))
+            open_app(self, OpenRequest(name, text, getattr(getattr(selector, "last", None), "text", None)))
             return
-        self._require_focus(screen)
-        self._show_target(screen, select_target(actions), wording, watcher)
-
-    def _open_app(self, name: str, transcript: str, qwen_raw: str | None) -> None:
-        open_app(self, OpenRequest(name, transcript, qwen_raw))
+        target = select_target(actions)
+        if target is None and tars.enabled():
+            target = model_step(lambda: tars.ask(screen, self.host.preview_reader, text,
+                                                 lambda: self._require_focus(screen)), Reason.SELECTOR)
+        self._show_target(screen, target, wording, watcher)
 
     def _show_target(self, screen: PreviewScreen, target: int | None, wording: dict[str, str],
                      watcher: NativeEscapeWatcher) -> None:

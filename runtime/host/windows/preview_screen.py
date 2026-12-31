@@ -137,3 +137,10 @@ class PreviewReader:
             raise PermissionError("voice preview target changed")
 
         return tuple(element.frame)
+
+    def confirm_window(self, screen: PreviewScreen) -> None:
+        """Require unchanged native root, geometry and verified window before pixels leave memory."""
+        current = self.capture()
+        if (current.tree.target != screen.tree.target or current.tree.nodes[0] != screen.tree.nodes[0]
+                or current.geometry != screen.geometry or current.tree.redacted_subtrees):
+            raise PermissionError("visual target changed")

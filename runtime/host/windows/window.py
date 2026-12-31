@@ -18,6 +18,13 @@ class WindowRef:
     frame_pid: int
 
 
+def foreground_window() -> int:
+    """Read the current top-level foreground HWND without changing focus."""
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    user.GetForegroundWindow.restype = ctypes.c_void_p
+    return user.GetForegroundWindow() or 0
+
+
 def foreground_match(windows: list[WindowRef], hwnd: int) -> WindowRef | None:
     """Choose only a verified app window currently owned by the foreground."""
     matches = [window for window in windows if window.hwnd == hwnd]
