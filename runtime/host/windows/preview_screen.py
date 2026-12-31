@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import os
 
 from runtime.snapshot import Element, Snapshot
 
@@ -99,10 +98,8 @@ class PreviewReader:
 
     def capture(self) -> PreviewScreen:
         """Read the redacted tree and geometry, checking the foreground again."""
-        if self.pinned is not None and os.name == "nt":
-            from .window import foreground_window
-            if foreground_window() != self.pinned.hwnd:
-                self.unpin()
+        if self.pinned is not None and self.diagnostics.read_security().hwnd != self.pinned.hwnd:
+            self.unpin()
         if self.pinned is not None:
             tree = self.diagnostics.read_pinned_tree()
             geometry = self.diagnostics.read_pinned_geometry()
