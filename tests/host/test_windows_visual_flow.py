@@ -79,5 +79,3 @@ def test_voice_replans_on_current_window_if_focus_changes_during_selection() -> 
 
     assert len(selector.requests) == 2
     assert not any(kind == "error" for kind, _ in events)
-
-
