@@ -5,6 +5,7 @@ import os
 from .diagnostics import WindowsDiagnostics
 from .preview_screen import PreviewReader, PreviewScreen
 from .schema import FocusTarget
+from .tars import VisualDecision
 
 
 class WindowsActions:
@@ -50,6 +51,29 @@ class WindowsActions:
                 "left": node.bounds_physical[0], "top": node.bounds_physical[1],
                 "right": node.bounds_physical[2], "bottom": node.bounds_physical[3],
             },
+        })
+
+    def click_visual(self, screen: PreviewScreen, decision: VisualDecision, generation: int | None) -> None:
+        """Send a bounded point for independent native window and token revalidation."""
+        if not self.is_enabled() or generation is None:
+            raise PermissionError("native visual click is not armed")
+        self._reader.confirm_window(screen)
+        security = self._diagnostics.read_security()
+        if security.hwnd != screen.tree.target.hwnd or not security.passes_token_check or security.target.is_restricted():
+            raise PermissionError("visual window security changed")
+        root = screen.tree.nodes[0]
+        bounds = root.bounds_physical
+        if bounds is None or screen.tree.redacted_subtrees or not (
+            bounds[0] <= decision.point[0] < bounds[2] and bounds[1] <= decision.point[1] < bounds[3]
+        ):
+            raise PermissionError("visual point is not in a verified window")
+        self._diagnostics.click_visual({
+            "generation": generation,
+            "hwnd": screen.tree.target.hwnd,
+            "frame_pid": security.target.pid,
+            "root_runtime_id": list(root.runtime_id),
+            "window_bounds": dict(zip(("left", "top", "right", "bottom"), bounds)),
+            "x": decision.point[0], "y": decision.point[1],
         })
 
     def invoke(self, screen: PreviewScreen, element_id: int, generation: int | None) -> None:

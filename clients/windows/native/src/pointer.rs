@@ -58,6 +58,26 @@ pub(crate) struct TargetClick {
     pub bounds_physical: Rect,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VisualClick {
+    pub generation: u64,
+    pub hwnd: usize,
+    pub frame_pid: u32,
+    pub root_runtime_id: Vec<i32>,
+    pub window_bounds: Rect,
+    pub x: i32,
+    pub y: i32,
+}
+
+impl VisualClick {
+    pub fn valid(&self) -> bool {
+        self.generation != 0 && self.hwnd != 0 && self.frame_pid != 0
+            && (1..=MAX_RUNTIME_ID).contains(&self.root_runtime_id.len())
+            && self.window_bounds.valid() && self.window_bounds.contains(self.x, self.y)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PinnedWindow {
@@ -173,6 +193,24 @@ mod tests {
         assert!(!request.valid());
         request.runtime_id.push(4);
         request.bounds_physical.right = 1;
+        assert!(!request.valid());
+    }
+
+    #[test]
+    fn visual_click_requires_a_bounded_point_window_and_generation() {
+        let mut request = VisualClick { generation: 1, hwnd: 10, frame_pid: 11, root_runtime_id: vec![42],
+            window_bounds: Rect { left: 100, top: 200, right: 500, bottom: 600 }, x: 300, y: 400 };
+        assert!(request.valid());
+        request.x = 500;
+        assert!(!request.valid());
+        request.x = 300;
+        request.root_runtime_id.clear();
+        assert!(!request.valid());
+        request.root_runtime_id.push(42);
+        request.generation = 0;
+        assert!(!request.valid());
+        request.generation = 1;
+        request.frame_pid = 0;
         assert!(!request.valid());
     }
 

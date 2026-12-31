@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 
 from runtime.snapshot import Element, Snapshot
 
@@ -66,9 +67,6 @@ def project_screen(tree: ForegroundTree, geometry: Geometry) -> PreviewScreen:
 
     elements = [element for index, node in enumerate(tree.nodes)
                 if (element := _element(index, node, geometry)) is not None]
-    if not elements:
-        raise PermissionError("no visible named UI Automation controls for voice preview")
-
     return PreviewScreen(tree, geometry, Snapshot(app={"name": "Windows", "pid": tree.target.pid}, elements=elements))
 
 
@@ -101,6 +99,10 @@ class PreviewReader:
 
     def capture(self) -> PreviewScreen:
         """Read the redacted tree and geometry, checking the foreground again."""
+        if self.pinned is not None and os.name == "nt":
+            from .window import foreground_window
+            if foreground_window() != self.pinned.hwnd:
+                self.unpin()
         if self.pinned is not None:
             tree = self.diagnostics.read_pinned_tree()
             geometry = self.diagnostics.read_pinned_geometry()
