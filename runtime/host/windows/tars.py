@@ -5,6 +5,7 @@ from io import BytesIO
 import os
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import httpx
 
@@ -18,6 +19,18 @@ CLICK = re.compile(
     r"\A(?:Thought:[^\n]*\n)?Action: click\(start_box=['\"]"
     r"(?:<\|box_start\|>)?\((\d{1,4}),(\d{1,4})\)(?:<\|box_end\|>)?['\"]\)\s*\Z"
 )
+FINISHED = re.compile(r"\A(?:Thought:[^\n]*\n)?Action: finished\(content=['\"]([^'\"\r\n]{1,180})['\"]\)\s*\Z")
+
+
+@dataclass(frozen=True)
+class VisualDecision:
+    point: tuple[int, int]
+    button: int | None
+
+
+@dataclass(frozen=True)
+class VisualAnswer:
+    text: str
 
 
 def enabled() -> bool:
@@ -75,10 +88,26 @@ def selected_button(raw: str, screen: PreviewScreen) -> int | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def decision(raw: str, screen: PreviewScreen) -> VisualDecision | VisualAnswer | None:
+    """Accept one bounded click; keep UIA as an optional faster route."""
+    if (answer := FINISHED.fullmatch(raw.strip())) is not None:
+        return VisualAnswer(answer.group(1))
+    match = CLICK.fullmatch(raw.strip())
+    bounds = screen.tree.nodes[0].bounds_physical
+    if match is None or bounds is None:
+        return None
+    x, y = map(int, match.groups())
+    if not (0 <= x < 1000 and 0 <= y < 1000):
+        return None
+    left, top, right, bottom = bounds
+    point = (left + (right - left) * x // 1000, top + (bottom - top) * y // 1000)
+    return VisualDecision(point, selected_button(raw, screen))
+
+
 def ask(screen: PreviewScreen, reader: PreviewReader, instruction: str, check: Callable[[], None],
         post: Callable[..., httpx.Response] = httpx.post,
-        capture: Callable[[PreviewScreen, PreviewReader], bytes] = capture_window) -> int | None:
-    """Request one visual click suggestion without granting pixel-level input."""
+        capture: Callable[[PreviewScreen, PreviewReader], bytes] = capture_window) -> VisualDecision | VisualAnswer | None:
+    """Request a bounded visual action under explicit cloud consent."""
     if not enabled():
         raise PermissionError("visual cloud use is disabled")
     key, secret = os.environ.get("MODAL_KEY", ""), os.environ.get("MODAL_SECRET", "")
@@ -88,8 +117,8 @@ def ask(screen: PreviewScreen, reader: PreviewReader, instruction: str, check: C
     check()
     image = capture(screen, reader)
     check()
-    prompt = ("Locate one button for this request. Output only "
-              "Action: click(start_box='(x,y)') or Action: finished(). Request: " + instruction)
+    prompt = ("For an action, locate the target and output only Action: click(start_box='(x,y)'). "
+              "For a visual question, output only Action: finished(content='brief answer'). Request: " + instruction)
     content = [{"type": "text", "text": prompt},
                {"type": "image_url", "image_url": {
                    "url": "data:image/png;base64," + base64.b64encode(image).decode("ascii")}}]
@@ -102,4 +131,4 @@ def ask(screen: PreviewScreen, reader: PreviewReader, instruction: str, check: C
     if not isinstance(content, str) or len(content) > 2048:
         raise ValueError("invalid visual model reply")
     reader.confirm_window(screen)
-    return selected_button(content, screen)
+    return decision(content, screen)

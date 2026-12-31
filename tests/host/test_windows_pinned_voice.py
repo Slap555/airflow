@@ -18,6 +18,9 @@ class Apps:
         self.opened.append((name, speech))
         return PINNED
 
+    def resolve(self, name: str) -> tuple[str, str]:
+        return name, "exact"
+
 
 class Speech:
     def __init__(self) -> None:

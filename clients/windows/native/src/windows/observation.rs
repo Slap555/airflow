@@ -3,7 +3,7 @@ use std::sync::{Mutex, OnceLock, mpsc};
 use serde_json::Value;
 
 use super::{dictation_edit, dpi, focus, read_error::{Failure, Read}, read_session::Session, security, tree, uwp};
-use crate::pointer::{PinRequest, PinnedWindow, Rect, TargetClick, TargetInvoke};
+use crate::pointer::{PinRequest, PinnedWindow, Rect, TargetClick, TargetInvoke, VisualClick};
 use crate::policy::{Target, TextRequest, text_batches};
 use ::windows::Win32::Foundation::{HWND, POINT};
 use ::windows::core::Interface;
@@ -29,6 +29,7 @@ enum Request {
     Unpin(mpsc::SyncSender<()>),
     Invoke(TargetInvoke, mpsc::SyncSender<Result<(), &'static str>>),
     Click(TargetClick, mpsc::SyncSender<Result<(), &'static str>>),
+    Visual(VisualClick, mpsc::SyncSender<Result<(), &'static str>>),
     Text(TextRequest, mpsc::SyncSender<Result<(), &'static str>>),
 }
 
@@ -186,6 +187,53 @@ fn click_target(request: TargetClick, automation: &IUIAutomation) -> Result<(), 
     result
 }
 
+fn verify_visual(session: &Session, request: &VisualClick, point: POINT) -> Result<(), &'static str> {
+    session.scope.verify_current().map_err(|_| "visual window changed")?;
+    let frame = session.scope.frame;
+    let root = session.from_handle(frame).map_err(|_| "visual root unavailable")?;
+    session.verify_element(&root).map_err(|_| "visual root rejected")?;
+    let id = focus::runtime_id(&root).map_err(|_| "visual root unavailable")?;
+    let cached = unsafe { root.BuildUpdatedCache(&session.cache) }.map_err(|_| "visual bounds unavailable")?;
+    let bounds = unsafe { cached.CachedBoundingRectangle() }.map_err(|_| "visual bounds unavailable")?;
+    let rect = Rect { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom };
+    if !matches_visual(request, frame.0 as usize, session.scope.frame_pid, &id, rect) {
+        return Err("visual root or bounds changed");
+    }
+    let hwnd = unsafe { WindowFromPoint(point) };
+    if hwnd.0.is_null() || unsafe { GetAncestor(hwnd, GA_ROOT) } != frame {
+        return Err("visual point outside target window");
+    }
+    super::read_scope::verify_handle(frame, hwnd).map_err(|_| "visual point rejected")?;
+    Ok(())
+}
+
+fn matches_visual(request: &VisualClick, hwnd: usize, pid: u32, id: &[i32], bounds: Rect) -> bool {
+    request.valid() && request.hwnd == hwnd && request.frame_pid == pid
+        && request.root_runtime_id == id && request.window_bounds == bounds
+}
+
+fn visual_click(request: VisualClick, automation: &IUIAutomation) -> Result<(), &'static str> {
+    if !request.valid() { return Err("invalid visual target"); }
+    let stop = guard::action_session(request.generation)?;
+    let _delivery = input::DELIVERY.lock().map_err(|_| "action delivery unavailable")?;
+    let result = dpi::in_per_monitor_v2(|| {
+        let session = Session::new(automation).map_err(|_| "visual session unavailable")?;
+        let point = POINT { x: request.x, y: request.y };
+        verify_visual(&session, &request, point)?;
+        input::require_released_modifiers()?;
+        mouse::require_released_buttons()?;
+        if !stop.armed() { return Err("stop guard is not armed"); }
+        let actual = mouse::move_and_measure(point)?;
+        if actual.x != point.x || actual.y != point.y { return Err("action pointer changed"); }
+        verify_visual(&session, &request, point)?;
+        input::require_released_modifiers()?;
+        mouse::require_released_buttons()?;
+        if !stop.armed() { return Err("stop guard is not armed"); }
+        mouse::click()
+    });
+    result
+}
+
 fn type_target(request: TextRequest, automation: &IUIAutomation) -> Result<(), &'static str> {
     let batches = text_batches(&request.text)?;
     let target = request.target;
@@ -309,6 +357,11 @@ fn run(receiver: mpsc::Receiver<Request>) {
                     .and_then(|automation| click_target(request, automation));
                 let _ = reply.send(result);
             }
+            Request::Visual(request, reply) => {
+                let result = automation.as_ref().map_err(|_| "UIA client unavailable")
+                    .and_then(|automation| visual_click(request, automation));
+                let _ = reply.send(result);
+            }
             Request::Text(request, reply) => {
                 let result = automation.as_ref().map_err(|_| "UIA client unavailable")
                     .and_then(|automation| type_target(request, automation));
@@ -386,6 +439,17 @@ pub(super) fn click(request: TargetClick) -> Result<(), &'static str> {
     receiver.recv().map_err(|_| "UIA worker unavailable")?
 }
 
+pub(super) fn visual(request: VisualClick) -> Result<(), &'static str> {
+    if !cfg!(feature = "desktop-input") || std::env::var("AIRFLOW_ENABLE_SENDINPUT").as_deref() != Ok("1") {
+        return Err("native desktop input is disabled");
+    }
+    if !request.valid() { return Err("invalid visual target"); }
+    let _exclusive = READING.try_lock().map_err(|_| "UIA worker busy")?;
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender()?.send(Request::Visual(request, reply)).map_err(|_| "UIA worker unavailable")?;
+    receiver.recv().map_err(|_| "UIA worker unavailable")?
+}
+
 pub(super) fn type_text(request: TextRequest) -> Result<(), &'static str> {
     if !cfg!(feature = "desktop-input") || std::env::var("AIRFLOW_ENABLE_SENDINPUT").as_deref() != Ok("1") {
         return Err("native desktop input is disabled");
@@ -400,6 +464,28 @@ pub(super) fn type_text(request: TextRequest) -> Result<(), &'static str> {
 #[cfg(test)]
 mod action_tests {
     use super::*;
+
+    #[test]
+    fn visual_action_rejects_changed_window_process_root_bounds_or_point() {
+        let bounds = Rect { left: 10, top: 20, right: 30, bottom: 40 };
+        let mut request = VisualClick { generation: 1, hwnd: 1, frame_pid: 2,
+            root_runtime_id: vec![3], window_bounds: bounds, x: 15, y: 25 };
+        assert!(matches_visual(&request, 1, 2, &[3], bounds));
+        assert!(!matches_visual(&request, 4, 2, &[3], bounds));
+        assert!(!matches_visual(&request, 1, 4, &[3], bounds));
+        assert!(!matches_visual(&request, 1, 2, &[4], bounds));
+        assert!(!matches_visual(&request, 1, 2, &[3], Rect { right: 31, ..bounds }));
+        request.x = 30;
+        assert!(!matches_visual(&request, 1, 2, &[3], bounds));
+    }
+
+    #[cfg(not(feature = "desktop-input"))]
+    #[test]
+    fn default_build_refuses_visual_input_before_accessing_desktop() {
+        let request = VisualClick { generation: 1, hwnd: 1, frame_pid: 2, root_runtime_id: vec![3],
+            window_bounds: Rect { left: 10, top: 20, right: 30, bottom: 40 }, x: 15, y: 25 };
+        assert_eq!(visual(request), Err("native desktop input is disabled"));
+    }
 
     #[test]
     fn changed_focus_node_role_or_bounds_refuses_action() {

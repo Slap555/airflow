@@ -73,6 +73,11 @@ class WindowsDiagnostics:
         if not parse_boolean(self._transport.call("input.target_click", payload)):
             raise OSError("the native click was not confirmed")
 
+    def click_visual(self, payload: dict[str, object]) -> None:
+        """Ask native code to verify a window and point immediately before a visual click."""
+        if not parse_boolean(self._transport.call("input.visual_click", payload)):
+            raise OSError("the native visual click was not confirmed")
+
     def type_target(self, payload: dict[str, object]) -> None:
         """Ask the MTA worker to revalidate focus before Unicode delivery."""
         if not parse_boolean(self._transport.call("input.target_text", payload)):

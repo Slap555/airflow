@@ -10,7 +10,7 @@ from runtime.host.windows.geometry import Geometry, Rectangle
 from runtime.host.windows.pinned import PinnedWindow
 from runtime.host.windows.preview import VoicePreview
 from runtime.host.windows.preview_screen import PreviewReader
-from runtime.host.windows.schema import FocusTarget, FocusedElement
+from runtime.host.windows.schema import FocusTarget, FocusedElement, ForegroundSecurity, ProcessSecurity
 from runtime.host.windows.tree import ForegroundTree, TreeNode
 from runtime.overlaybridge import OverlayBridge
 from runtime.snapshot import Snapshot
@@ -41,7 +41,9 @@ class Diagnostics:
         self.focus_control_type = 50004
         self.refuse = False
         self.input_enabled = False
+        self.restricted = False
         self.clicks: list[dict[str, object]] = []
+        self.visual_clicks: list[dict[str, object]] = []
         self.typed: list[dict[str, object]] = []
         self.refuse_text = False
         self.invocations: list[dict[str, object]] = []
@@ -52,6 +54,14 @@ class Diagnostics:
 
     def click_target(self, payload: dict[str, object]) -> None:
         self.clicks.append(payload)
+
+    def click_visual(self, payload: dict[str, object]) -> None:
+        self.visual_clicks.append(payload)
+
+    def read_security(self) -> ForegroundSecurity:
+        caller = ProcessSecurity(42, False, False, 0x2000)
+        target = ProcessSecurity(13, self.restricted, False, 0x3000 if self.restricted else 0x2000)
+        return ForegroundSecurity(self.tree.target.hwnd, caller, target, not self.restricted)
 
     def type_target(self, payload: dict[str, object]) -> None:
         if self.refuse_text:

@@ -106,6 +106,10 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
             observation::click(decode(payload)?)?;
             encode(&true)
         }
+        ("input", "visual_click") => {
+            observation::visual_click(decode(payload)?)?;
+            encode(&true)
+        }
         ("input", "target_text") => {
             observation::type_text(decode(payload)?)?;
             encode(&true)

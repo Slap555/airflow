@@ -5,8 +5,8 @@ from dataclasses import replace
 import pytest
 
 from runtime.host.windows.preview_screen import project_screen
-from runtime.host.windows.tars import ask, capture_window, selected_button
-from tests.support.windows_preview import GEOMETRY, TREE
+from runtime.host.windows.tars import ask, capture_window, decision, selected_button, VisualAnswer, VisualDecision
+from tests.support.windows_preview import GEOMETRY, TREE, Host
 
 
 SCREEN = project_screen(TREE, GEOMETRY)
@@ -27,6 +27,62 @@ def test_visual_point_selects_only_verified_uia_button(raw: str) -> None:
 ])
 def test_visual_reply_cannot_inject_input_or_unverified_coordinates(raw: str) -> None:
     assert selected_button(raw, SCREEN) is None
+
+
+def test_visual_click_accepts_an_unmatched_point_inside_the_verified_window() -> None:
+    assert decision("Action: click(start_box='(100,120)')", SCREEN) == VisualDecision((100, 96), None)
+    assert decision("Action: click(start_box='(1001,650)')", SCREEN) is None
+    assert decision("Action: type(content='password')", SCREEN) is None
+
+
+def test_visual_question_returns_only_one_short_answer() -> None:
+    assert decision("Action: finished(content='Hay siete botones')", SCREEN) == VisualAnswer("Hay siete botones")
+    assert decision("Action: finished(content='" + "a" * 181 + "')", SCREEN) is None
+    assert decision("Action: finished(content='answer')\nAction: click(start_box='(1,1)')", SCREEN) is None
+
+
+def test_opted_in_visual_click_sends_current_window_identity_and_physical_point(monkeypatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    public = replace(SCREEN, tree=replace(TREE, redacted_subtrees=0))
+    host.diagnostics.tree = public.tree
+
+    host.actions.click_visual(public, VisualDecision((100, 96), None), 7)
+
+    assert host.diagnostics.visual_clicks == [{
+        "generation": 7, "hwnd": 10, "frame_pid": 13, "root_runtime_id": [42, 10],
+        "window_bounds": {"left": 0, "top": 0, "right": 1000, "bottom": 800}, "x": 100, "y": 96,
+    }]
+
+
+def test_visual_click_refuses_disabled_input_or_changed_window(monkeypatch) -> None:
+    host = Host()
+    visual = VisualDecision((100, 96), None)
+    with pytest.raises(PermissionError, match="not armed"):
+        host.actions.click_visual(SCREEN, visual, 7)
+
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    host.diagnostics.tree = replace(TREE, nodes=(replace(TREE.nodes[0], runtime_id=(42, 99)), *TREE.nodes[1:]))
+    with pytest.raises(PermissionError):
+        host.actions.click_visual(SCREEN, visual, 7)
+    assert host.diagnostics.visual_clicks == []
+
+
+def test_visual_click_refuses_an_elevated_target_even_with_input_opt_in(monkeypatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    host.diagnostics.restricted = True
+    public = replace(SCREEN, tree=replace(TREE, redacted_subtrees=0))
+    host.diagnostics.tree = public.tree
+
+    with pytest.raises(PermissionError, match="security"):
+        host.actions.click_visual(public, VisualDecision((100, 96), None), 7)
+
+    assert host.diagnostics.visual_clicks == []
 
 
 def test_visual_request_requires_cloud_opt_in_before_capture(monkeypatch) -> None:
@@ -70,7 +126,7 @@ def test_visual_request_uses_modal_headers_and_never_exposes_them_in_reply(monke
 
     target = ask(SCREEN, Reader(), "click Save", lambda: None, post=post, capture=lambda *_: b"png")
 
-    assert target == 3
+    assert target == VisualDecision((500, 520), 3)
     assert calls[0][1]["headers"] == {"Modal-Key": "test-key", "Modal-Secret": "test-secret"}
     assert calls[0][1]["json"]["model"] == "ByteDance-Seed/UI-TARS-1.5-7B"
     assert calls[1] == "confirm"

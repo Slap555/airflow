@@ -19,7 +19,6 @@ from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
 from .preview_screen import PreviewScreen
 from .selection import select_open, select_target
-from . import tars
 from .preview_setup import Speech, Selector, build_models, build_speech, copy as _copy, wait_checked, LANGUAGES
 
 FOCUS_DELAY_SECONDS = 3
@@ -181,8 +180,7 @@ class VoicePreview:
                 if self._dictation:
                     self._dictate(language, wording, watcher)
                 else:
-                    screen = observe(self.host.preview_reader.capture)
-                    self._listen(screen, language, wording, watcher)
+                    self._listen(language, wording, watcher)
             except PreviewFailure as error:
                 if error.reason not in RETRYABLE or not watcher.is_healthy:
                     raise
@@ -229,20 +227,19 @@ class VoicePreview:
         self._check()
         observe(lambda: self.host.preview_reader.require_focus(screen.tree.target))
 
-    def _listen(self, screen: PreviewScreen, language: str, wording: dict[str, str],
-                watcher: NativeEscapeWatcher) -> None:
+    def _listen(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
         speech, selector = self._models
         self.on_event("state", {"value": "listening"})
         self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
         from transcription.portable.deepgram import DeepgramSpeech
         if isinstance(speech, DeepgramSpeech):
             text = model_step(lambda: record_stream(
-                lambda: self._require_focus(screen),
-                lambda chunks: speech.stream(chunks, language, lambda: self._require_focus(screen))),
+                self._check,
+                lambda chunks: speech.stream(chunks, language, self._check)),
                 Reason.TRANSCRIPTION)
         else:
-            audio = self.capture(lambda: self._require_focus(screen))
-            self._require_focus(screen)
+            audio = self.capture(self._check)
+            self._check()
             if audio.size == 0:
                 raise PreviewFailure(Reason.NO_SPEECH)
             text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
@@ -264,17 +261,8 @@ class VoicePreview:
         if (opening := spoken_open(text, code)) is not None:
             open_app(self, OpenRequest(opening, text, None))
             return
-        model_step(lambda: selector.prime(screen.snapshot), Reason.SELECTOR)
-        self._check()
-        actions = model_step(lambda: list(selector.plan(code, text, screen.snapshot, [])), Reason.SELECTOR)
-        if (name := select_open(actions)) is not None:
-            open_app(self, OpenRequest(name, text, getattr(getattr(selector, "last", None), "text", None)))
-            return
-        target = select_target(actions)
-        if target is None and tars.enabled():
-            target = model_step(lambda: tars.ask(screen, self.host.preview_reader, text,
-                                                 lambda: self._require_focus(screen)), Reason.SELECTOR)
-        self._show_target(screen, target, wording, watcher)
+        from .preview_visual import select_and_show
+        select_and_show(self, text, code, selector, wording, watcher)
 
     def _show_target(self, screen: PreviewScreen, target: int | None, wording: dict[str, str],
                      watcher: NativeEscapeWatcher) -> None:
@@ -295,6 +283,8 @@ class VoicePreview:
             self._require_focus(screen)
             action = self.host.actions.invoke if self.host.preview_reader.pinned is not None else self.host.actions.click
             observe(lambda: action(screen, target, watcher.generation))
+            self._note(wording["done"], 0.6)
+            self.wait(0.6, self._check)
             return
 
         self.wait(RESULT_SECONDS, lambda: self._require_focus(screen))
