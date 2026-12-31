@@ -5,6 +5,7 @@ import pytest
 from runtime.host.windows.feedback import PreviewFailure, Reason
 from runtime.host.windows.opendiag import write_open_diagnostic
 from runtime.host.windows.preview import VoicePreview
+from runtime.host.windows.openflow import OpenRequest, open_app
 from runtime.overlaybridge import OverlayBridge
 from tests.support.windows_preview import Host
 
@@ -48,7 +49,7 @@ def test_open_failure_preserves_guard_and_reports_resolve(tmp_path, monkeypatch)
     preview = VoicePreview(host, OverlayBridge(lambda _: None), lambda *_: None)
 
     with pytest.raises(PreviewFailure) as error:
-        preview._open_app("calculadora", "Abre la Calculadora", None)
+        open_app(preview, OpenRequest("calculadora", "Abre la Calculadora", None))
 
     assert error.value.reason is Reason.FOCUS_CHANGED
     path = tmp_path / "Airflow" / "open-app-diagnostic.json"

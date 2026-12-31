@@ -6,6 +6,7 @@ from runtime.actions import Action
 from runtime.host.windows.catalog import named_in_speech, spoken_open
 from runtime.host.windows.pinned import PinnedWindow
 from runtime.host.windows.preview import VoicePreview
+from runtime.host.windows.openflow import OpenRequest, open_app
 from runtime.host.windows.window import WindowRef, foreground_match
 from runtime.overlaybridge import OverlayBridge
 from tests.support.windows_preview import Host, PINNED, Selector, TARGET, immediate_wait
@@ -43,7 +44,7 @@ def test_calculator_window_settles_after_transient_uia_failure_and_session_remai
     preview = VoicePreview(host, OverlayBridge(lambda _: None), lambda *_: None, language="es",
                            wait=lambda seconds, check: check())
 
-    preview._open_app("Calculadora", "Abre la Calculadora", None)
+    open_app(preview, OpenRequest("Calculadora", "Abre la Calculadora", None))
 
     assert attempts >= 3
     assert host.preview_reader.pinned == PINNED
