@@ -18,10 +18,11 @@ from .escape import NativeEscapeWatcher
 from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
 from .preview_screen import PreviewScreen
+from . import tars
+from .conversation import answer_general
 from .selection import select_open, select_target
 from .preview_setup import Speech, Selector, build_models, build_speech, copy as _copy, wait_checked, LANGUAGES
 
-FOCUS_DELAY_SECONDS = 3
 RESULT_SECONDS = 8
 ACTION_PREVIEW_SECONDS = 0.4
 RETRY_SECONDS = 1
@@ -39,10 +40,13 @@ class VoicePreview:
                  language: str = "auto", load: Callable[[], tuple[Speech, Selector]] = build_models,
                  load_speech: Callable[[], Speech] = build_speech,
                  capture: Callable[[Callable[[], None]], np.ndarray] = record,
-                 wait: Callable[[float, Callable[[], None]], None] = wait_checked) -> None:
+                 wait: Callable[[float, Callable[[], None]], None] = wait_checked,
+                 respond: Callable[..., str] = answer_general,
+                 ask_visual: Callable[..., tars.VisualDecision | tars.VisualAnswer | None] = tars.ask) -> None:
         self.host, self.overlay, self.on_event = host, overlay, on_event
         self.language = language
         self.load, self.load_speech, self.capture, self.wait = load, load_speech, capture, wait
+        self.respond, self.ask_visual = respond, ask_visual
         self.stop_flag = StopFlag()
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
@@ -53,6 +57,7 @@ class VoicePreview:
         self._requested_stop = False
         self._dictation_target = None
         self._dictation_needs_space = False
+        self._answer_visible = False
 
     def build(self) -> None:
         """Refuse the server's desktop-oriented typed-command path."""
@@ -88,6 +93,7 @@ class VoicePreview:
             self._dictation = dictation
             self._dictation_target = None
             self._dictation_needs_space = False
+            self._answer_visible = False
             self.stop_flag.clear()
             self._thread = threading.Thread(target=self._run, args=(self.language,),
                                             name="airflow-windows-preview", daemon=True)
@@ -145,8 +151,6 @@ class VoicePreview:
                 self._models = model_step(self.load, Reason.MODEL_LOAD)
 
             self._check()
-            self._note(wording["focus"], FOCUS_DELAY_SECONDS)
-            self.wait(FOCUS_DELAY_SECONDS, self._check)
             self._cycle(language, wording, watcher)
         except PreviewCancelled:
             pass
@@ -230,7 +234,10 @@ class VoicePreview:
     def _listen(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
         speech, selector = self._models
         self.on_event("state", {"value": "listening"})
-        self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
+        if self._answer_visible:
+            self._answer_visible = False
+        else:
+            self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
         from transcription.portable.deepgram import DeepgramSpeech
         if isinstance(speech, DeepgramSpeech):
             text = model_step(lambda: record_stream(
@@ -245,7 +252,7 @@ class VoicePreview:
             text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
 
         self.on_event("state", {"value": "thinking"})
-        self._note(wording["thinking"], 120)
+        self._note(wording["thinking_answer"], 120)
         self._check()
         if not text.strip():
             raise PreviewFailure(Reason.NO_SPEECH)
@@ -258,6 +265,9 @@ class VoicePreview:
         code = detect(text, list(LANGUAGES)) if language == "auto" else language
         from runtime.transcriptmask import HIDDEN_TEXT
         self.on_event("transcript", {"text": HIDDEN_TEXT, "lang": code})
+        from .preview_conversation import respond_to_question
+        if respond_to_question(self, text, code, wording):
+            return
         if (opening := spoken_open(text, code)) is not None:
             open_app(self, OpenRequest(opening, text, None))
             return
