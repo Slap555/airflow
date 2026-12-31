@@ -1,20 +1,44 @@
 en:
   loading: Preparing local CPU models…
-  focus: Switch to the target window. Listening starts in 3 seconds.
   listening: Speak now. Listening ends after a short pause.
   thinking: Finding the control locally…
+  thinking_answer: Thinking…
   seeing: Seeing screen…
   opening: Opening the app and verifying its window…
   suggested: Ready. Preview only.
   pressing: Executing…
   done: Done
+  no_action: I can't find where to do that on this screen.
+  unavailable_answer: I can't answer that right now. Check your conversation provider.
+  unavailable_screen: I can't see enough of this screen to answer.
+  greeting_answer: I'm here and ready to help. What would you like to do?
+  clock_answer: "It's {time}."
+  intent:
+    greetings: [hello, hi, hey, how are you, good morning]
+    clock: [what time, current time]
+    questions: [what, how, why, when, where, who, can you tell me, is there, are there]
+    screen: [screen, window, here, this button, these buttons, what do you see, screenshot]
+    actions: [press, click, open, type, write, select, scroll, move, launch]
+    polite_actions: [can you press, can you click, can you open, please press, please open]
 es:
   loading: Preparando los modelos locales en CPU…
-  focus: Cambiá a la ventana objetivo. Escucho en 3 segundos.
   listening: Hablá ahora. La escucha termina tras una pausa breve.
   thinking: Buscando el control localmente…
+  thinking_answer: Pensando…
   seeing: Viendo pantalla…
   opening: Abriendo la app y verificando su ventana…
   suggested: Listo. Solo vista previa.
   pressing: Ejecutando…
   done: Listo
+  no_action: No encuentro dónde hacerlo en esta pantalla.
+  unavailable_answer: Ahora no puedo responder. Revisa el proveedor de conversación.
+  unavailable_screen: No puedo ver suficiente de esta pantalla para responder.
+  greeting_answer: Estoy aquí para ayudarte. ¿Qué quieres hacer?
+  clock_answer: "Son las {time}."
+  intent:
+    greetings: [hola, cómo estás, como estas, buenos días, buenas tardes]
+    clock: [qué hora, que hora, hora actual]
+    questions: [qué, que, cómo, como, por qué, porque, cuándo, cuando, dónde, donde, quién, quien, dime]
+    screen: [pantalla, ventana, aquí, aqui, este botón, este boton, botones, qué ves, que ves, captura]
+    actions: [pulsa, presiona, abre, abrí, abrir, escribe, selecciona, desplaza, mueve, haz clic, clic]
+    polite_actions: [puedes pulsar, puedes presionar, puedes abrir, por favor pulsa, por favor abre]

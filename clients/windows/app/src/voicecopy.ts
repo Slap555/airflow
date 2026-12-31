@@ -30,7 +30,7 @@ const stages: Record<VoiceStage, readonly [string, string]> = {
   idle: ["Ready to listen", "Listo para escuchar"],
   loading: ["Preparing local CPU models…", "Preparando los modelos locales en CPU…"],
   listening: ["Listening…", "Escuchando…"],
-  processing: ["Seeing screen…", "Viendo pantalla…"],
+  processing: ["Thinking…", "Pensando…"],
   success: ["Done", "Listo"],
   cancelled: ["Cancelled", "Cancelado"],
   error: ["Preview failed", "Error de vista previa"],

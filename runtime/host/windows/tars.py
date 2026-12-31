@@ -38,6 +38,15 @@ def enabled() -> bool:
     return os.environ.get("AIRFLOW_UI_TARS_ENABLED") == "1" and cloud.allowed()
 
 
+def _headers() -> dict[str, str]:
+    if not enabled():
+        raise PermissionError("visual cloud use is disabled")
+    key, secret = os.environ.get("MODAL_KEY", ""), os.environ.get("MODAL_SECRET", "")
+    if not key or not secret or any("\n" in credential or "\r" in credential for credential in (key, secret)):
+        raise PermissionError("Modal credentials are unavailable")
+    return {"Modal-Key": key, "Modal-Secret": secret}
+
+
 def capture_window(screen: PreviewScreen, reader: PreviewReader,
                    grab: Callable[..., object] | None = None) -> bytes:
     """Capture one verified foreground window entirely in memory."""
@@ -106,23 +115,21 @@ def decision(raw: str, screen: PreviewScreen) -> VisualDecision | VisualAnswer |
 
 def ask(screen: PreviewScreen, reader: PreviewReader, instruction: str, check: Callable[[], None],
         post: Callable[..., httpx.Response] = httpx.post,
-        capture: Callable[[PreviewScreen, PreviewReader], bytes] = capture_window) -> VisualDecision | VisualAnswer | None:
+        capture: Callable[[PreviewScreen, PreviewReader], bytes] = capture_window,
+        *, question: bool = False) -> VisualDecision | VisualAnswer | None:
     """Request a bounded visual action under explicit cloud consent."""
-    if not enabled():
-        raise PermissionError("visual cloud use is disabled")
-    key, secret = os.environ.get("MODAL_KEY", ""), os.environ.get("MODAL_SECRET", "")
-    if not key or not secret or any("\n" in credential or "\r" in credential for credential in (key, secret)):
-        raise PermissionError("Modal credentials are unavailable")
+    headers = _headers()
 
     check()
     image = capture(screen, reader)
     check()
-    prompt = ("For an action, locate the target and output only Action: click(start_box='(x,y)'). "
-              "For a visual question, output only Action: finished(content='brief answer'). Request: " + instruction)
+    prompt = ("Answer the user's visual question. Output only Action: finished(content='brief answer'). Question: "
+              if question else "For an action, locate the target and output only Action: click(start_box='(x,y)'). "
+              "For a visual question, output only Action: finished(content='brief answer'). Request: ") + instruction
     content = [{"type": "text", "text": prompt},
                {"type": "image_url", "image_url": {
                    "url": "data:image/png;base64," + base64.b64encode(image).decode("ascii")}}]
-    response = post(ENDPOINT, headers={"Modal-Key": key, "Modal-Secret": secret}, timeout=45,
+    response = post(ENDPOINT, headers=headers, timeout=45,
                     json={"model": MODEL, "max_tokens": 256, "temperature": 0,
                           "messages": [{"role": "user", "content": content}]})
     response.raise_for_status()
@@ -131,4 +138,30 @@ def ask(screen: PreviewScreen, reader: PreviewReader, instruction: str, check: C
     if not isinstance(content, str) or len(content) > 2048:
         raise ValueError("invalid visual model reply")
     reader.confirm_window(screen)
-    return decision(content, screen)
+    answer = decision(content, screen)
+    if question and answer is None:
+        plain = content.strip()
+        if 0 < len(plain) <= 180 and "\n" not in plain and not plain.startswith(("Action:", "Thought:")):
+            return VisualAnswer(plain)
+    return answer if not question or isinstance(answer, VisualAnswer) else None
+
+
+def answer_text(instruction: str, check: Callable[[], None],
+                post: Callable[..., httpx.Response] = httpx.post) -> str | None:
+    """Ask the explicitly enabled visual provider a text-only conversational question."""
+    headers = _headers()
+    check()
+    response = post(ENDPOINT, headers=headers, timeout=45,
+                    json={"model": MODEL, "max_tokens": 128, "temperature": 0,
+                          "messages": [{"role": "user", "content": (
+                              "Reply to this user in one short sentence, in their language. "
+                              "No desktop actions or action syntax. User: " + instruction)}]})
+    response.raise_for_status()
+    check()
+    content = response.json()["choices"][0]["message"]["content"]
+    if not isinstance(content, str):
+        raise ValueError("invalid conversation reply")
+    answer = content.strip()
+    if not answer or len(answer) > 180 or "\n" in answer or answer.startswith(("Action:", "Thought:")):
+        return None
+    return answer

@@ -6,6 +6,8 @@ from . import tars
 from .feedback import PreviewFailure, Reason, model_step, observe
 from .openflow import OpenRequest, open_app
 from .selection import select_open, select_target
+from .preview_conversation import show_answer
+from .conversation import Intent, classify
 
 if TYPE_CHECKING:
     from .escape import NativeEscapeWatcher
@@ -36,19 +38,21 @@ def select_and_show(preview: VoicePreview, text: str, code: str, selector: Selec
         current = observe(preview.host.preview_reader.capture)
         if current.tree.target.hwnd != screen.tree.target.hwnd:
             continue
-        if target is None and tars.enabled():
+        if target is None and classify(text, wording) == Intent.ACTION and tars.enabled():
             preview._check()
+            visual = None
             try:
-                visual = model_step(lambda: observe(lambda: tars.ask(
+                visual = model_step(lambda: observe(lambda: preview.ask_visual(
                     screen, preview.host.preview_reader, text, preview._check)), Reason.SELECTOR)
             except PreviewFailure as error:
                 if error.reason == Reason.FOCUS_CHANGED:
                     continue
-                raise
+                if error.reason != Reason.SELECTOR:
+                    raise
             if visual is not None:
                 try:
                     if isinstance(visual, tars.VisualAnswer):
-                        preview._note(visual.text, RESULT_SECONDS)
+                        show_answer(preview, visual.text)
                     elif visual.button is None:
                         show_visual(preview, screen, visual, wording, watcher)
                     else:
@@ -58,6 +62,12 @@ def select_and_show(preview: VoicePreview, text: str, code: str, selector: Selec
                         continue
                     raise
                 return
+        if target is None:
+            answer = (wording["no_action"] if classify(text, wording) == Intent.ACTION else
+                      preview.respond(text, code, wording, preview._check))
+            preview._check()
+            show_answer(preview, answer)
+            return
         try:
             preview._show_target(screen, target, wording, watcher)
         except PreviewFailure as error:

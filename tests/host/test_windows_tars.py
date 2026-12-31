@@ -130,3 +130,34 @@ def test_visual_request_uses_modal_headers_and_never_exposes_them_in_reply(monke
     assert calls[0][1]["headers"] == {"Modal-Key": "test-key", "Modal-Secret": "test-secret"}
     assert calls[0][1]["json"]["model"] == "ByteDance-Seed/UI-TARS-1.5-7B"
     assert calls[1] == "confirm"
+
+
+def test_visual_question_returns_text_but_ignores_click(monkeypatch) -> None:
+    monkeypatch.setenv("AIRFLOW_UI_TARS_ENABLED", "1")
+    monkeypatch.setenv("AIRFLOW_CLOUD", "on")
+    monkeypatch.setenv("MODAL_KEY", "test-key")
+    monkeypatch.setenv("MODAL_SECRET", "test-secret")
+
+    class Reader:
+        def confirm_window(self, screen):
+            return None
+
+    class Response:
+        def __init__(self, content):
+            self.content = content
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": self.content}}]}
+
+    text = ask(SCREEN, Reader(), "¿Qué ves?", lambda: None,
+               post=lambda *args, **kwargs: Response("Veo una ventana con un botón."),
+               capture=lambda *_: b"png", question=True)
+    click = ask(SCREEN, Reader(), "¿Qué ves?", lambda: None,
+                post=lambda *args, **kwargs: Response("Action: click(start_box='(500,650)')"),
+                capture=lambda *_: b"png", question=True)
+
+    assert text == VisualAnswer("Veo una ventana con un botón.")
+    assert click is None
