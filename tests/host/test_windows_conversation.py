@@ -56,6 +56,45 @@ def test_conversation_answer_stays_on_overlay_while_the_next_turn_listens() -> N
     assert host.diagnostics.clicks == host.diagnostics.visual_clicks == []
 
 
+def test_typed_question_interrupts_local_capture_and_keeps_session_alive() -> None:
+    host = Host()
+    host.diagnostics.refuse = True
+    records = []
+    events = []
+    captures = 0
+
+    def capture(check):
+        nonlocal captures
+        captures += 1
+        if captures == 1:
+            assert preview.submit_text("¿Cómo estás?", "es")
+            check()
+        assert any(isinstance(record, wire.Overlay) and record.text == "Estoy bien."
+                   for record in records)
+        preview.stop()
+        check()
+
+    preview = VoicePreview(host, OverlayBridge(records.append), lambda kind, data: events.append((kind, data)),
+                           language="es", load=lambda: (object(), None), capture=capture,
+                           wait=immediate_wait, respond=lambda *_: "Estoy bien.")
+    preview.start()
+    preview._thread.join(2)
+
+    assert captures == 2
+    assert not any(kind == "error" for kind, _ in events)
+    assert host.diagnostics.clicks == host.diagnostics.visual_clicks == []
+
+
+def test_typed_turn_refuses_dictation_and_clears_on_stop() -> None:
+    preview = VoicePreview(Host(), OverlayBridge(lambda *_: None), lambda *_: None)
+    assert not preview.submit_text("hello", "en")
+    preview._dictation = True
+    assert not preview.submit_text("hello", "en")
+    preview._typed_turn = ("private", "en")
+    preview.stop()
+    assert preview._typed_turn is None
+
+
 def test_visual_question_never_executes_a_model_suggested_click(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AIRFLOW_CLOUD", "on")
     monkeypatch.setenv("AIRFLOW_UI_TARS_ENABLED", "1")

@@ -10,7 +10,7 @@ from runtime.overlaybridge import OverlayBridge
 from runtime.stopflag import StopFlag
 from transcription.langid import detect
 
-from .feedback import PreviewFailure, Reason, explain_microphone, model_step, observe
+from .feedback import PreviewFailure, Reason, TypedTurnReady, explain_microphone, model_step, observe
 from .catalog import spoken_open
 from .dictation import separate_turn
 from .openflow import OpenRequest, open_app
@@ -58,6 +58,7 @@ class VoicePreview:
         self._dictation_target = None
         self._dictation_needs_space = False
         self._answer_visible = False
+        self._typed_turn: tuple[str, str] | None = None
 
     def build(self) -> None:
         """Refuse the server's desktop-oriented typed-command path."""
@@ -110,7 +111,29 @@ class VoicePreview:
         self._requested_stop = True
         self.stop_flag.set()
         with self._lock:
+            self._typed_turn = None
             self.overlay.clear()
+
+    def submit_text(self, text: str, language: str) -> bool:
+        """Queue one typed action or question in the active, guarded voice session."""
+        with self._lock:
+            if (self._closed or self._dictation or self.stop_flag.is_set() or
+                    self._thread is None or not self._thread.is_alive() or
+                    self._typed_turn is not None or not text.strip() or len(text) > 512):
+                return False
+            self._typed_turn = (text.strip(), language if language in LANGUAGES else "auto")
+            return True
+
+    def _next_typed(self) -> tuple[str, str] | None:
+        with self._lock:
+            result, self._typed_turn = self._typed_turn, None
+            return result
+
+    def _capture_check(self) -> None:
+        self._check()
+        with self._lock:
+            if self._typed_turn is not None:
+                raise TypedTurnReady()
 
     def close(self) -> None:
         """Stop listening and wait briefly for the preview worker."""
@@ -233,23 +256,33 @@ class VoicePreview:
 
     def _listen(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
         speech, selector = self._models
-        self.on_event("state", {"value": "listening"})
-        if self._answer_visible:
-            self._answer_visible = False
-        else:
-            self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
-        from transcription.portable.deepgram import DeepgramSpeech
-        if isinstance(speech, DeepgramSpeech):
-            text = model_step(lambda: record_stream(
-                self._check,
-                lambda chunks: speech.stream(chunks, language, self._check)),
-                Reason.TRANSCRIPTION)
-        else:
-            audio = self.capture(self._check)
-            self._check()
-            if audio.size == 0:
-                raise PreviewFailure(Reason.NO_SPEECH)
-            text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
+        typed = self._next_typed()
+        if typed is None:
+            self.on_event("state", {"value": "listening"})
+            if self._answer_visible:
+                self._answer_visible = False
+            else:
+                self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
+            from transcription.portable.deepgram import DeepgramSpeech
+            try:
+                if isinstance(speech, DeepgramSpeech):
+                    text = model_step(lambda: record_stream(
+                        self._capture_check,
+                        lambda chunks: speech.stream(chunks, language, self._capture_check)),
+                        Reason.TRANSCRIPTION)
+                else:
+                    audio = self.capture(self._capture_check)
+                    self._capture_check()
+                    if audio.size == 0:
+                        raise PreviewFailure(Reason.NO_SPEECH)
+                    text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
+            except TypedTurnReady:
+                typed = self._next_typed()
+                if typed is None:
+                    self._check()
+                    return
+        if typed is not None:
+            text, language = typed
 
         self.on_event("state", {"value": "thinking"})
         self._note(wording["thinking_answer"], 120)

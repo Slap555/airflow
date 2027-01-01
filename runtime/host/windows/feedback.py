@@ -35,6 +35,10 @@ class PreviewFailure(Exception):
         super().__init__(reason)
 
 
+class TypedTurnReady(Exception):
+    """A typed turn interrupted the microphone without cancelling the session."""
+
+
 def observe[T](operation: Callable[[], T]) -> T:
     """Convert only native accessibility failures to fixed, private reason codes."""
     try:
@@ -53,6 +57,8 @@ def model_step[T](operation: Callable[[], T], reason: Reason) -> T:
     try:
         return operation()
     except PreviewFailure:
+        raise
+    except TypedTurnReady:
         raise
     except FileNotFoundError as error:
         raise PreviewFailure(Reason.MODELS_MISSING) from error

@@ -265,6 +265,10 @@ class Server:
         if HIDDEN_TEXT in record.text:
             return
         detector = self._detect_language if self._detect_language is not None else _detect_language
+        if sys.platform == "win32" and self._service is not None and hasattr(self._service, "submit_text"):
+            if not self._service.submit_text(record.text, record.lang or detector(record.text)):
+                self._send(wire.Error("windows_typed_turn_unavailable", False))
+            return
         self._say_jobs.put(record.text, record.lang or detector(record.text))
 
     def _permissions_check(self) -> None:
