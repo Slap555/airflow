@@ -63,6 +63,27 @@ impl Core {
         current.as_mut().ok_or("Connect the core first.")?.stop_voice()
     }
 
+    fn show_ask(&self, app: &AppHandle) -> Result<(), &'static str> {
+        let status = self.snapshot()?;
+        if status.phase != Phase::Ready || !status.voice_active || self.dictation.load(Ordering::Acquire) {
+            return Err("Start the actions session before typing.");
+        }
+        let window = app.get_webview_window("ask").ok_or("Text window unavailable.")?;
+        window.show().map_err(|_| "Could not show text window.")?;
+        window.set_focus().map_err(|_| "Could not focus text window.")
+    }
+
+    fn submit_text(&self, app: &AppHandle, text: String) -> Result<(), &'static str> {
+        if self.dictation.load(Ordering::Acquire) {
+            return Err("Text questions require actions mode.");
+        }
+        let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
+        let connection = current.as_mut().ok_or("Connect the core first.")?;
+        let window = app.get_webview_window("ask").ok_or("Text window unavailable.")?;
+        window.hide().map_err(|_| "Could not hide text window.")?;
+        connection.submit_text(text)
+    }
+
     fn close(&self) -> Result<(), &'static str> {
         let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
         if let Some(mut connection) = current.take() {
@@ -162,6 +183,16 @@ async fn stop_voice_preview(core: State<'_, Core>) -> Result<(), &'static str> {
     core.stop_voice()
 }
 
+#[tauri::command]
+async fn show_ask(app: AppHandle, core: State<'_, Core>) -> Result<(), &'static str> {
+    core.show_ask(&app)
+}
+
+#[tauri::command]
+async fn submit_text(app: AppHandle, core: State<'_, Core>, text: String) -> Result<(), &'static str> {
+    core.submit_text(&app, text)
+}
+
 fn main() {
     overlay::prepare_thread();
     tauri::Builder::default()
@@ -174,7 +205,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" {
+            if window.label() == "main" || window.label() == "ask" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
@@ -184,6 +215,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             connect_core, core_status, check_permissions, disconnect_core,
             settings_set, key_set, models_list, start_voice_preview, stop_voice_preview, set_voice_mode,
+            show_ask, submit_text,
             overlay::clear_overlay, overlay::overlay_view, overlay::preview_overlay
         ])
         .build(tauri::generate_context!())

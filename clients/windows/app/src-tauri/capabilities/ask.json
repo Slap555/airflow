@@ -1,0 +1,7 @@
+{
+  "identifier": "ask",
+  "description": "The interactive text window can send a typed turn and stop an active voice session.",
+  "windows": ["ask"],
+  "platforms": ["windows"],
+  "permissions": ["allow-core-status", "allow-submit-text", "allow-stop-voice-preview"]
+}

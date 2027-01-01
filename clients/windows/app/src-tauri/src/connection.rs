@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use airflow_transport::Transport;
-use airflow_wire::{Command, Hello, KeySet, ModelsList, Ready};
+use airflow_wire::{Command, Hello, KeySet, ModelsList, Ready, Say};
 use serde_json::Value;
 
 use crate::{preferences, status::{Phase, Request, Status}};
@@ -118,6 +118,17 @@ impl Connection {
             self.send(Command::Stop)?;
         }
         Ok(())
+    }
+
+    pub fn submit_text(&mut self, text: String) -> Result<(), &'static str> {
+        let status = self.snapshot()?;
+        if status.phase != Phase::Ready || !status.voice_active || status.pending.is_some() {
+            return Err("Start the actions session before typing.");
+        }
+        if text.trim().is_empty() || text.chars().count() > 512 || text.chars().any(char::is_control) {
+            return Err("Enter one short line of text.");
+        }
+        self.send(Command::Say(Say { text, lang: None }))
     }
 
     pub fn overlay_failed(&mut self) -> Result<(), &'static str> {

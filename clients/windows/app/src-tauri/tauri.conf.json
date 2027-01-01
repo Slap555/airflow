@@ -36,13 +36,30 @@
         "devtools": false,
         "dragDropEnabled": false,
         "shadow": false
+      },
+      {
+        "label": "ask",
+        "title": "Airflow",
+        "url": "ask.html",
+        "width": 460,
+        "height": 120,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "devtools": false,
+        "dragDropEnabled": false,
+        "shadow": false
       }
     ],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'",
       "capabilities": [
         "diagnostics",
-        "overlay"
+        "overlay",
+        "ask"
       ]
     }
   },

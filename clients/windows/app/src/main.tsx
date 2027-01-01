@@ -68,7 +68,8 @@ function Settings({ session }: { session: Session }) {
         })}
         disabled={busy || status.phase !== "ready"}
         onStart={() => void session.perform(core.startVoicePreview)}
-        onStop={() => void session.perform(core.stopVoicePreview)} />}
+        onStop={() => void session.perform(core.stopVoicePreview)}
+        onAsk={() => void session.perform(core.showAsk)} />}
       {page === "screen" && <section className="panel overlay-preview">
         <h2>{t("overlay")}</h2><p>{t("overlayHint")}</p>
         <div className="button-row">

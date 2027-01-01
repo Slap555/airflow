@@ -223,6 +223,28 @@ fn selected_dictation_mode_uses_its_distinct_wire_command() {
 }
 
 #[test]
+fn typed_turn_requires_an_active_session_and_uses_say_without_echoing_in_status() {
+    let (mut connection, sent, events) = fake_connection();
+    sent.recv_timeout(WAIT).unwrap();
+    assert!(connection.submit_text("hello".into()).is_err());
+    events.send(fixture("ready")).unwrap();
+    wait_for(&mut connection, |status| status.phase == Phase::Ready);
+    assert!(connection.submit_text("hello".into()).is_err());
+    connection.start_voice(false).unwrap();
+    sent.recv_timeout(WAIT).unwrap();
+    assert!(connection.submit_text("\u{0000}".into()).is_err());
+    assert!(connection.submit_text("x".repeat(513)).is_err());
+    connection.submit_text("¿Cómo estás?".into()).unwrap();
+    let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
+    assert_eq!(command["type"], "say");
+    assert_eq!(command["text"], "¿Cómo estás?");
+    assert!(!serde_json::to_string(&connection.snapshot().unwrap()).unwrap().contains("¿Cómo estás?"));
+    connection.stop_voice().unwrap();
+    drop(events);
+    connection.shutdown();
+}
+
+#[test]
 fn preview_feedback_is_persistent_and_redacts_error_content() {
     use crate::voice::{Reason, Stage};
 

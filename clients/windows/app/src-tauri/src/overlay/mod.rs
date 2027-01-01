@@ -82,9 +82,13 @@ pub fn install(app: &App) {
                     }),
                 })
             });
+            let active = snapshot.as_ref().is_some_and(|status| status.voice_active);
             let core_marks = snapshot.map(|status| status.marks).unwrap_or_default();
             let main = handle.clone();
             if handle.run_on_main_thread(move || {
+                if !active {
+                    if let Some(ask) = main.get_webview_window("ask") { let _ = ask.hide(); }
+                }
                 let display = main.state::<Display>();
                 let mut marks = if revision == display.revision.load(Ordering::Acquire) {
                     core_marks.active(Instant::now())

@@ -15,6 +15,7 @@
     "allow-clear-overlay",
     "allow-start-voice-preview",
     "allow-set-voice-mode",
-    "allow-stop-voice-preview"
+    "allow-stop-voice-preview",
+    "allow-show-ask"
   ]
 }

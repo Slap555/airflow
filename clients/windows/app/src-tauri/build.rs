@@ -15,6 +15,8 @@ fn main() {
                 "start_voice_preview",
                 "set_voice_mode",
                 "stop_voice_preview",
+                "show_ask",
+                "submit_text",
             ]),
         ),
     )

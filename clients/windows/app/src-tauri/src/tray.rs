@@ -20,8 +20,9 @@ pub fn install(app: &App) -> tauri::Result<()> {
     let state = MenuItem::with_id(app, "state", label(Phase::Disconnected), false, None::<&str>)?;
     let start_voice = MenuItem::with_id(app, "voice", "Start local voice", false, None::<&str>)?;
     let stop_voice = MenuItem::with_id(app, "stop_voice", "Stop voice", false, None::<&str>)?;
+    let ask = MenuItem::with_id(app, "ask", "Type to Airflow", false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Exit Airflow", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &state, &start_voice, &stop_voice, &quit])?;
+    let menu = Menu::with_items(app, &[&show, &hide, &state, &start_voice, &ask, &stop_voice, &quit])?;
     TrayIconBuilder::with_id("airflow-tray")
         .icon(app.default_window_icon().expect("Airflow application icon").clone())
         .tooltip("Airflow")
@@ -40,6 +41,7 @@ pub fn install(app: &App) -> tauri::Result<()> {
                 }
             }
             "voice" => { let _ = app.state::<Core>().start_voice(app); }
+            "ask" => { let _ = app.state::<Core>().show_ask(app); }
             "stop_voice" => { let _ = app.state::<Core>().stop_voice(); }
             "quit" => {
                 app.state::<Core>().closing.store(true, Ordering::Release);
@@ -61,6 +63,8 @@ pub fn install(app: &App) -> tauri::Result<()> {
             let phase = snapshot.phase;
             let _ = start_voice.set_enabled(phase == Phase::Ready && !snapshot.voice_active && snapshot.pending.is_none());
             let _ = stop_voice.set_enabled(phase == Phase::Ready && snapshot.voice_active);
+            let _ = ask.set_enabled(phase == Phase::Ready && snapshot.voice_active
+                && !core.dictation.load(Ordering::Acquire));
             if phase != previous {
                 if state.set_text(label(phase)).is_err() {
                     break;

@@ -14,10 +14,11 @@ Closing the settings window hides it; the transport owns the child job object.
 
 The main window is granted only named IPC operations for connection, permission
 reports, settings and providers. It cannot send raw wire records or choose
-program paths, URLs or desktop input. It can send Start and Stop for an explicit
-one-shot local voice preview, but not Say. The WindowsHost engine refusal,
-default native input flag and stop guards are unchanged. Connecting does not
-start voice, the native hook or a model download.
+program paths, URLs or desktop input. Its explicit Start and Stop commands
+control a continuous voice session. The separate interactive text window sends
+only a bounded protocol v1 `say` turn in active Actions mode. The WindowsHost
+engine refusal, default native input flag and stop guards are unchanged.
+Connecting does not start voice, the native hook or a model download.
 
 Settings writes use protocol v1 changes, with confirmation from the core, not
 optimistic updates. The read-only conversation_failed flag is never written.
@@ -187,6 +188,14 @@ Closing the settings window hides it instead of disconnecting the core. Use the
 Airflow notification-area icon to reopen or hide settings. The disabled status
 menu item reports the current verified connection phase, even with settings
 hidden. Select **Exit Airflow** to send quit, release the child transport and exit.
+
+While an Actions session is active, choose **Type to Airflow** from the tray to
+open a small interactive window. Enter one short question or action and press
+**Send**; the window hides before the core reads the target screen, and the
+answer appears in the passive overlay. **Stop** ends the session. Text is not
+stored in the client status or printed to its console. The overlay remains
+click-through. Desktop clicks and dictation still require the explicit native
+input build and `AIRFLOW_ENABLE_SENDINPUT=1` opt-in.
 
 ### Overlay preview
 

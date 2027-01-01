@@ -21,9 +21,10 @@ export function VoiceStatus({ feedback, mode }: { feedback: VoiceFeedback; mode:
   </div>;
 }
 
-export function VoicePanel({ feedback, active, disabled, mode, onMode, onStart, onStop }: {
+export function VoicePanel({ feedback, active, disabled, mode, onMode, onStart, onStop, onAsk }: {
   feedback: VoiceFeedback; active: boolean; disabled: boolean; mode: "actions" | "dictation";
   onMode: (mode: "actions" | "dictation") => void; onStart: () => void; onStop: () => void;
+  onAsk: () => void;
 }) {
   const t = useCopy();
   return <section className="panel voice-panel">
@@ -38,6 +39,9 @@ export function VoicePanel({ feedback, active, disabled, mode, onMode, onStart, 
     <div className="button-row">
       <button disabled={disabled} onClick={onStart}>{t("startVoice")}</button>
       <button className="secondary" disabled={!active} onClick={onStop}>{t("stopVoice")}</button>
+      <button className="secondary" disabled={!active || mode !== "actions"} onClick={onAsk}>
+        {useContext(Locale) ? "Escribir…" : "Type…"}
+      </button>
     </div>
   </section>;
 }
