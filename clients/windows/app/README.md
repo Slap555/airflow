@@ -259,6 +259,8 @@ button route before Qwen. The native action guards and desktop-input opt-in
 still apply. Ambiguous names and other commands continue through the selector.
 The `local_button` benchmark measures routing only; it excludes speech,
 accessibility reads, overlay presentation and native action delivery.
+Qwen is loaded on the first turn that needs the selector, then retained for
+later turns in the same session. Exact buttons do not wait for its initial load.
 
 The existing Screen card keeps the latest read-only voice result until the
 next explicit preview. A nonactivating, click-through status bubble uses
