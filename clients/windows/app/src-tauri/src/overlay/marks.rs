@@ -7,6 +7,12 @@ const MAX_MARKS: usize = 64;
 const MAX_TEXT: usize = 512;
 const MAX_MS: f64 = 86_400_000.0;
 
+fn internal_label(label: &str) -> bool {
+    let lower = label.to_ascii_lowercase();
+    ["refused:", "traceback", "nativecallerror", "windows_preview_", "0xc0000005"]
+        .iter().any(|marker| lower.contains(marker))
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Mark {
     pub shape: &'static str,
@@ -28,6 +34,7 @@ impl Marks {
             Overlay::Draw(draw) => (draw.shape.as_str(), Some(draw.frame), draw.label, Some(draw.ms.unwrap_or(6000.0))),
             Overlay::Note(note) => ("note", note.frame, note.text, Some(note.ms.unwrap_or(5000.0))),
         };
+        if internal_label(&label) { return; }
         if frame.is_some_and(|Frame([x, y, width, height])|
             ![x, y, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 || height <= 0.0)
             || ms.is_some_and(|time| !time.is_finite() || time <= 0.0)
@@ -98,5 +105,18 @@ mod tests {
         let mut marks = Marks::default();
         marks.apply(Overlay::Ring(Ring { frame: Frame([-10.0, 0.0, 20.0, 20.0]), label: "".into(), ms: 1200.0 }), now);
         assert!(marks.active(now).remove(0).normalize(1920.0, 1080.0).is_none());
+    }
+
+    #[test]
+    fn internal_diagnostics_never_become_overlay_labels() {
+        let mut marks = Marks::default();
+        let now = Instant::now();
+        for message in ["refused:windows_preview_focus_changed", "Traceback (most recent call last)",
+                        "NativeCallError: private", "0xC0000005"] {
+            marks.apply(Overlay::Note(Note { text: message.into(), frame: None, ms: None }), now);
+        }
+        assert!(marks.active(now).is_empty());
+        marks.apply(Overlay::Note(Note { text: "Viendo pantalla…".into(), frame: None, ms: None }), now);
+        assert_eq!(marks.active(now)[0].label, "Viendo pantalla…");
     }
 }

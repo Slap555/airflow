@@ -79,6 +79,7 @@ impl Core {
         }
         let mut current = self.connection.lock().map_err(|_| "Core connection unavailable.")?;
         let connection = current.as_mut().ok_or("Connect the core first.")?;
+        connection.validate_text(&text)?;
         let window = app.get_webview_window("ask").ok_or("Text window unavailable.")?;
         window.hide().map_err(|_| "Could not hide text window.")?;
         connection.submit_text(text)

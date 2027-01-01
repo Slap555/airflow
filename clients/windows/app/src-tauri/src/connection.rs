@@ -120,14 +120,19 @@ impl Connection {
         Ok(())
     }
 
-    pub fn submit_text(&mut self, text: String) -> Result<(), &'static str> {
+    pub fn validate_text(&mut self, text: &str) -> Result<(), &'static str> {
         let status = self.snapshot()?;
-        if status.phase != Phase::Ready || !status.voice_active || status.pending.is_some() {
+        if !status.allows_text() {
             return Err("Start the actions session before typing.");
         }
         if text.trim().is_empty() || text.chars().count() > 512 || text.chars().any(char::is_control) {
             return Err("Enter one short line of text.");
         }
+        Ok(())
+    }
+
+    pub fn submit_text(&mut self, text: String) -> Result<(), &'static str> {
+        self.validate_text(&text)?;
         self.send(Command::Say(Say { text, lang: None }))
     }
 

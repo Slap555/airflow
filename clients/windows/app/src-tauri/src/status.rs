@@ -85,6 +85,10 @@ impl Status {
         true
     }
 
+    pub fn allows_text(&self) -> bool {
+        self.phase == Phase::Ready && self.voice_active && !self.voice_cancelled && self.pending.is_none()
+    }
+
     pub fn overlay_failed(&mut self) -> bool {
         if !self.voice_active || self.voice_cancelled {
             return false;

@@ -233,13 +233,16 @@ fn typed_turn_requires_an_active_session_and_uses_say_without_echoing_in_status(
     connection.start_voice(false).unwrap();
     sent.recv_timeout(WAIT).unwrap();
     assert!(connection.submit_text("\u{0000}".into()).is_err());
+    assert!(connection.submit_text("  ".into()).is_err());
     assert!(connection.submit_text("x".repeat(513)).is_err());
+    assert!(sent.try_recv().is_err());
     connection.submit_text("¿Cómo estás?".into()).unwrap();
     let command: Value = serde_json::from_slice(&sent.recv_timeout(WAIT).unwrap()).unwrap();
     assert_eq!(command["type"], "say");
     assert_eq!(command["text"], "¿Cómo estás?");
     assert!(!serde_json::to_string(&connection.snapshot().unwrap()).unwrap().contains("¿Cómo estás?"));
     connection.stop_voice().unwrap();
+    assert!(connection.submit_text("late text".into()).is_err());
     drop(events);
     connection.shutdown();
 }
@@ -310,4 +313,30 @@ fn recoverable_utterance_error_stays_active_and_next_listening_resets_feedback()
     assert_eq!(status.voice.stage, Stage::Listening);
     assert_eq!(status.voice.reason, None);
     assert!(!serde_json::to_string(&status).unwrap().contains("private text"));
+}
+
+#[test]
+fn seeing_executing_answer_and_stop_keep_only_natural_overlay_text() {
+    use crate::voice::Stage;
+
+    let mut status = Status::new(Phase::Connecting);
+    status.receive(&fixture("ready"));
+    status.begin_voice().unwrap();
+    status.receive(br#"{"v":1,"type":"state","value":"listening"}"#);
+    assert_eq!(status.voice.stage, Stage::Listening);
+    status.receive(br#"{"v":1,"type":"state","value":"thinking"}"#);
+    status.receive(br#"{"v":1,"type":"overlay","op":"note","text":"Viendo pantalla…","ms":8000}"#);
+    status.receive(br#"{"v":1,"type":"overlay","op":"note","text":"Ejecutando…","ms":8000}"#);
+    status.receive(br#"{"v":1,"type":"overlay","op":"note","text":"refused:private","ms":8000}"#);
+    assert_eq!(status.voice.stage, Stage::Processing);
+    let labels: Vec<_> = status.marks.active(Instant::now()).into_iter().map(|mark| mark.label).collect();
+    assert_eq!(labels, vec!["Viendo pantalla…".to_string(), "Ejecutando…".to_string()]);
+    status.receive(br#"{"v":1,"type":"overlay","op":"ring","frame":[80,80,160,40],"ms":8000}"#);
+    assert_eq!(status.voice.stage, Stage::Success);
+    status.receive(br#"{"v":1,"type":"state","value":"listening"}"#);
+    assert_eq!(status.voice.stage, Stage::Listening);
+    status.cancel_voice();
+    assert!(!status.allows_text());
+    status.receive(br#"{"v":1,"type":"state","value":"stopped"}"#);
+    assert!(status.marks.active(Instant::now()).is_empty());
 }

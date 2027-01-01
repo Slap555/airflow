@@ -8,6 +8,7 @@ import pytest
 from runtime import wire
 from runtime.host.windows.conversation import Intent, classify, local_answer
 from runtime.host.windows.preview import VoicePreview
+from runtime.host.windows.preview_conversation import visible_answer
 from runtime.host.windows.preview_setup import copy
 from runtime.host.windows.tars import VisualDecision, answer_text
 from runtime.overlaybridge import OverlayBridge
@@ -96,6 +97,38 @@ def test_typed_turn_refuses_dictation_and_clears_on_stop() -> None:
     preview._typed_turn = ("private", "en")
     preview.stop()
     assert preview._typed_turn is None
+
+
+@pytest.mark.parametrize("raw", ["refused:windows_preview_focus_changed", "Traceback: secret path",
+                                     "NativeCallError: private node", "0xC0000005"])
+def test_technical_reply_is_replaced_before_overlay_display(raw: str) -> None:
+    assert visible_answer(raw, "Intenta de nuevo.") == "Intenta de nuevo."
+
+
+def test_double_escape_while_answer_is_thinking_prevents_late_overlay_text() -> None:
+    host = Host()
+    records = []
+    events = []
+
+    def capture(check):
+        assert preview.submit_text("¿Cómo estás?", "es")
+        check()
+
+    def respond(_text, _code, _wording, _check):
+        host.watcher.escape_detected = True
+        preview.stop()
+        return "private answer"
+
+    preview = VoicePreview(host, OverlayBridge(records.append), lambda kind, data: events.append((kind, data)),
+                           language="es", load=lambda: (object(), None), capture=capture,
+                           wait=immediate_wait, respond=respond)
+    preview.start()
+    preview._thread.join(2)
+
+    assert not any(isinstance(record, wire.Overlay) and record.op == "note" and
+                   record.text == "private answer" for record in records)
+    assert host.diagnostics.clicks == host.diagnostics.visual_clicks == []
+    assert events[-1] == ("state", {"value": "stopped", "failed": False})
 
 
 def test_visual_question_never_executes_a_model_suggested_click(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -12,14 +12,24 @@ if TYPE_CHECKING:
     from .preview import VoicePreview
 
 ANSWER_SECONDS = 8
+INTERNAL_MARKERS = ("refused:", "traceback", "nativecallerror", "windows_preview_", "0xc0000005")
+
+
+def visible_answer(answer: str, fallback: str) -> str:
+    """Keep internal diagnostics out of the floating user response."""
+    if not answer.strip() or any(marker in answer.casefold() for marker in INTERNAL_MARKERS):
+        return fallback
+    return answer[:180].replace("\r", " ").replace("\n", " ")
 
 
 def show_answer(preview: VoicePreview, answer: str) -> None:
     """Leave a short answer visible while the next turn begins listening."""
+    from .preview_setup import copy
+    answer = visible_answer(answer, copy(preview.language)["unavailable_answer"])
     with preview._lock:
         preview._check()
         preview.overlay.clear()
-        preview.overlay.note(answer[:180], ms=ANSWER_SECONDS * 1000)
+        preview.overlay.note(answer, ms=ANSWER_SECONDS * 1000)
         preview._answer_visible = True
 
 
