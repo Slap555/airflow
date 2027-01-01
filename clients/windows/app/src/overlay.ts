@@ -13,6 +13,7 @@ const canvas = document.querySelector<HTMLCanvasElement>("#marks")!;
 const context = canvas.getContext("2d")!;
 const voice = document.querySelector<HTMLDivElement>("#voice-state")!;
 const voiceText = document.querySelector<HTMLSpanElement>("#voice-text")!;
+const agentCursor = document.querySelector<SVGSVGElement>("#agent-cursor")!;
 
 function renderVoice(indicator: VoiceIndicator | null) {
   voice.hidden = !indicator;
@@ -149,6 +150,13 @@ function render(marks: Mark[]) {
     ];
     if (frame) outline(mark.shape, frame);
     label(mark.label, frame, frame ? 0 : row++, mark.shape === "arrow");
+  }
+  const ring = marks.slice().reverse().find((mark) => mark.shape === "box" && mark.frame);
+  if (ring) agentCursor.removeAttribute("hidden");
+  else agentCursor.setAttribute("hidden", "");
+  if (ring?.frame) {
+    const [x, y, width, height] = ring.frame;
+    agentCursor.style.transform = `translate3d(${Math.round((x + width / 2) * innerWidth - 2)}px, ${Math.round((y + height / 2) * innerHeight - 2)}px, 0)`;
   }
 }
 

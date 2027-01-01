@@ -1,5 +1,17 @@
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; pointer-events: none; }
 canvas { display: block; width: 100%; height: 100%; }
+.agent-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 28px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgba(28, 27, 26, .32));
+  transition: transform .24s cubic-bezier(.2, .8, .2, 1);
+}
+.agent-cursor[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .agent-cursor { transition: none; } }
 
 .voice-bubble {
   position: absolute;
