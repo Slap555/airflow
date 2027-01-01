@@ -194,8 +194,8 @@ open a small interactive window. Enter one short question or action and press
 **Send**; the window hides before the core reads the target screen, and the
 answer appears in the passive overlay. **Stop** ends the session. Text is not
 stored in the client status or printed to its console. The overlay remains
-click-through. Desktop clicks and dictation still require the explicit native
-input build and `AIRFLOW_ENABLE_SENDINPUT=1` opt-in.
+click-through. Desktop clicks, dictation and opening apps require the explicit
+native input build and `AIRFLOW_ENABLE_SENDINPUT=1` opt-in.
 
 ### Overlay preview
 

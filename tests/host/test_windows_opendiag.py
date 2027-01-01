@@ -36,7 +36,9 @@ def test_open_diagnostic_records_only_latest_request(tmp_path, monkeypatch) -> N
 def test_open_failure_preserves_guard_and_reports_resolve(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setenv("AIRFLOW_OPEN_APP_DIAGNOSTICS", "1")
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
     host = Host()
+    host.diagnostics.input_enabled = True
 
     class Apps:
         def resolve(self, name: str) -> None:

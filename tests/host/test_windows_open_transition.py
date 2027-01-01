@@ -1,6 +1,7 @@
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from runtime.actions import Action
 from runtime.host.windows.catalog import named_in_speech, spoken_open
@@ -27,9 +28,31 @@ class OpenedCalculator:
         return PINNED
 
 
-def test_calculator_window_settles_after_transient_uia_failure_and_session_remains_active() -> None:
+@pytest.mark.parametrize(("opted_in", "input_built"), [(False, True), (True, False)])
+def test_opening_an_app_needs_both_the_opt_in_and_an_input_build(
+    monkeypatch: pytest.MonkeyPatch, opted_in: bool, input_built: bool,
+) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1" if opted_in else "0")
     host = Host()
     host.apps = OpenedCalculator()
+    host.diagnostics.input_enabled = input_built
+    records: list[object] = []
+    preview = VoicePreview(host, OverlayBridge(records.append), lambda *_: None, language="es")
+
+    open_app(preview, OpenRequest("Calculadora", "Abre la Calculadora", None))
+
+    assert host.apps.launches == 0
+    assert host.preview_reader.pinned is None
+    assert records[-1].text == "Solo vista previa. No abro apps con el control del escritorio apagado."
+
+
+def test_calculator_window_settles_after_transient_uia_failure_and_session_remains_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.apps = OpenedCalculator()
+    host.diagnostics.input_enabled = True
     attempts = 0
     original = host.diagnostics.read_pinned_tree
 
@@ -93,9 +116,13 @@ def test_open_calculator_then_press_seven_in_one_voice_session(monkeypatch) -> N
     assert host.watcher.starts == 1
 
 
-def test_qwen_open_survives_prior_focus_change_without_weakening_press_guard() -> None:
+def test_qwen_open_survives_prior_focus_change_without_weakening_press_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
     host = Host()
     host.apps = OpenedCalculator()
+    host.diagnostics.input_enabled = True
     captures = 0
 
     class Speech:

@@ -72,13 +72,13 @@ def test_one_voice_session_opens_an_app_then_invokes_only_with_explicit_opt_in(
     preview._thread.join(2)
 
     assert not preview._thread.is_alive()
-    assert host.apps.opened == [("calculator", "Open Calculator")]
+    assert host.apps.opened == ([("calculator", "Open Calculator")] if opted_in else [])
     assert selector.calls == 1
     assert len(host.diagnostics.invocations) == int(opted_in)
     if opted_in:
         assert host.diagnostics.invocations[0]["window"]["root_runtime_id"] == [42, 10]
     assert host.diagnostics.clicks == []
-    assert host.diagnostics.unpinned
+    assert host.diagnostics.unpinned == opted_in
     assert host.watcher.starts == 1
 
 

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from .feedback import PreviewFailure, Reason, observe
 from .opendiag import write_open_diagnostic
+from .preview_conversation import show_answer
 from .preview_setup import copy
 
 if TYPE_CHECKING:
@@ -23,6 +24,10 @@ class OpenRequest:
 
 def open_app(preview: VoicePreview, request: OpenRequest) -> None:
     """Pin the launched app only after its accessibility tree settles."""
+    if not observe(preview.host.actions.is_enabled):
+        show_answer(preview, copy(preview.language)["open_disabled"])
+        return
+
     resolved = preview.host.apps.resolve(request.name)
     outcome = "refused"
     try:
