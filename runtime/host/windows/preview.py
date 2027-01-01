@@ -270,6 +270,10 @@ class VoicePreview:
                               ms=RESULT_SECONDS * 1000)
 
         if will_click:
+            if self.host.preview_reader.pinned is None:
+                preferred = self.host.preview_reader.pin_button(screen, target)
+                if preferred is not None:
+                    screen, target = preferred
             self.wait(ACTION_PREVIEW_SECONDS, lambda: self._require_focus(screen))
             self._require_focus(screen)
             action = self.host.actions.invoke if self.host.preview_reader.pinned is not None else self.host.actions.click

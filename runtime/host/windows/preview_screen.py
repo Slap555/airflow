@@ -96,6 +96,31 @@ class PreviewReader:
         else:
             self.diagnostics.unpin_window()
 
+    def pin_button(self, screen: PreviewScreen, element_id: int) -> tuple[PreviewScreen, int] | None:
+        """Prefer guarded InvokePattern for a freshly rechecked foreground UIA button."""
+        if self.pinned is not None:
+            return screen, element_id
+        node = screen.tree.nodes[element_id - 1]
+        try:
+            self.confirm(screen, element_id)
+            security = self.diagnostics.read_security()
+            if (security.hwnd != screen.tree.target.hwnd or not security.passes_token_check
+                    or security.target.is_restricted()):
+                return None
+            window = self.diagnostics.pin_window(security.hwnd, security.target.pid)
+            self.adopt(window)
+            pinned_screen = self.capture()
+            matches = [index + 1 for index, candidate in enumerate(pinned_screen.tree.nodes)
+                       if candidate.runtime_id == node.runtime_id and
+                       candidate.bounds_physical == node.bounds_physical and
+                       candidate.control_type == node.control_type and pinned_screen.snapshot.get(index + 1)]
+            if len(matches) == 1 and pinned_screen.snapshot.get(matches[0]).frame == screen.snapshot.get(element_id).frame:
+                return pinned_screen, matches[0]
+        except (OSError, PermissionError):
+            pass
+        self.abandon()
+        return None
+
     def capture(self) -> PreviewScreen:
         """Read the redacted tree and geometry, checking the foreground again."""
         if self.pinned is not None and self.diagnostics.read_security().hwnd != self.pinned.hwnd:

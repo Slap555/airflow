@@ -71,6 +71,9 @@ class Diagnostics:
     def invoke_target(self, payload: dict[str, object]) -> None:
         self.invocations.append(payload)
 
+    def pin_window(self, hwnd: int, frame_pid: int) -> PinnedWindow:
+        raise OSError("foreground pin unavailable in fake")
+
     def read_pinned_tree(self) -> ForegroundTree:
         if self.refuse:
             raise OSError("native refusal")
