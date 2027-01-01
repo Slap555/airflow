@@ -25,7 +25,8 @@ impl Reason {
         matches!(reason, Some(
             "windows_preview_no_speech" | "windows_preview_no_target" |
             "windows_preview_focus_changed" | "windows_preview_uia_rejected" |
-            "windows_preview_uia_failed"
+            "windows_preview_uia_failed" | "windows_preview_transcription" |
+            "windows_preview_selector"
         ))
     }
 
@@ -163,6 +164,14 @@ mod tests {
         feedback.receive(CoreState::Thinking, false, now);
         assert!(feedback.receive(CoreState::Stopped, false, now));
         assert_eq!(feedback.reason, Some(Reason::Manual));
+    }
+
+    #[test]
+    fn a_failed_turn_keeps_the_session_but_a_lost_guard_ends_it() {
+        assert!(Reason::retryable(Some("windows_preview_transcription")));
+        assert!(Reason::retryable(Some("windows_preview_selector")));
+        assert!(!Reason::retryable(Some("windows_preview_stop_guard")));
+        assert!(!Reason::retryable(Some("windows_preview_voice_provider")));
     }
 
     #[test]

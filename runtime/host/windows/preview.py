@@ -15,6 +15,7 @@ from .escape import NativeEscapeWatcher
 from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
 from .preview_screen import PreviewScreen
+from .retry import FailureStreak
 from . import tars
 from .conversation import answer_general
 from .selection import select_open, select_target
@@ -23,8 +24,6 @@ from .preview_setup import Speech, Selector, build_models, build_speech, copy as
 RESULT_SECONDS = 8
 ACTION_PREVIEW_SECONDS = 0.4
 RETRY_SECONDS = 1
-RETRYABLE = frozenset({Reason.NO_SPEECH, Reason.NO_TARGET, Reason.FOCUS_CHANGED,
-                       Reason.UIA_REJECTED, Reason.UIA_FAILED})
 OnEvent = Callable[[str, dict], None]
 
 
@@ -198,6 +197,7 @@ class VoicePreview:
                 self.on_event("state", {"value": "stopped" if escaped else "idle", "failed": failure is not None})
 
     def _cycle(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
+        streak = FailureStreak()
         while True:
             self._check()
             try:
@@ -205,11 +205,13 @@ class VoicePreview:
                     self._dictate(language, wording, watcher)
                 else:
                     self._listen(language, wording, watcher)
+                streak.reset()
             except PreviewFailure as error:
-                if error.reason not in RETRYABLE or not watcher.is_healthy:
+                if not watcher.is_healthy or not streak.can_retry(error.reason):
                     raise
-                self._report(error.reason)
-                self.wait(RETRY_SECONDS, self._check)
+                if error.reason != Reason.NO_SPEECH:
+                    self._report(error.reason)
+                    self.wait(RETRY_SECONDS, self._check)
 
     def _dictate(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
         focused = observe(self.host.diagnostics.read_focused)

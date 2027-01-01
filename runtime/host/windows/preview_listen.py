@@ -51,11 +51,12 @@ def listen(preview: VoicePreview, language: str, wording: dict[str, str], watche
     if typed is not None:
         text, language = typed
 
-    preview.on_event("state", {"value": "thinking"})
-    preview._note(wording["thinking_answer"], 120)
     preview._check()
     if not text.strip():
         raise PreviewFailure(Reason.NO_SPEECH)
+    preview.on_event("state", {"value": "thinking"})
+    preview._note(wording["thinking_answer"], 120)
+    preview._check()
     if is_stop_phrase(text):
         preview.stop_flag.set()
         return

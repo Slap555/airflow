@@ -97,7 +97,81 @@ def test_silent_utterance_does_not_end_the_session_before_the_next_command() -> 
     assert not preview._thread.is_alive()
     assert len(selector.requests) == 1
     assert host.watcher.starts == 1
-    assert any(kind == "error" and data["reason"] == "windows_preview_no_speech" for kind, data in events)
+    assert not any(kind == "error" for kind, data in events)
     assert [data["value"] for kind, data in events if kind == "state"].count("listening") == 3
+    assert [data["value"] for kind, data in events if kind == "state"].count("thinking") == 1
+
+
+class ScriptedSpeech:
+    def __init__(self, outcomes: list[str]) -> None:
+        self.outcomes = outcomes
+
+    def transcribe(self, audio: np.ndarray, language: str) -> str:
+        outcome = self.outcomes.pop(0)
+        if outcome == "fail":
+            raise RuntimeError("private provider detail")
+        return outcome
+
+
+def run_scripted(
+    outcomes: list[str], wait=lambda preview, seconds, check: check(),
+) -> tuple[Selector, list[tuple[str, dict]]]:
+    host = Host()
+    events: list[tuple[str, dict]] = []
+    selector = Selector(host)
+    speech = ScriptedSpeech(outcomes)
+
+    def capture(check):
+        if not speech.outcomes:
+            preview.stop()
+            check()
+        return np.ones(1280, dtype=np.float32)
+
+    preview = VoicePreview(host, OverlayBridge(lambda *_: None), lambda kind, data: events.append((kind, data)),
+                           language="en", load=lambda: (speech, selector), capture=capture,
+                           wait=lambda seconds, check: wait(preview, seconds, check))
+    preview.start()
+    preview._thread.join(2)
+
+    assert not preview._thread.is_alive()
+    assert host.watcher.starts == 1
+    return selector, events
+
+
+def error_reasons(events: list[tuple[str, dict]]) -> list[str]:
+    return [data["reason"] for kind, data in events if kind == "error"]
+
+
+def test_one_transcription_failure_keeps_the_session_for_the_next_command() -> None:
+    selector, events = run_scripted(["fail", "Press Save"])
+
+    assert len(selector.requests) == 1
+    assert error_reasons(events) == ["windows_preview_transcription"]
+
+
+def test_the_third_consecutive_technical_failure_ends_the_session() -> None:
+    selector, events = run_scripted(["fail", "fail", "fail", "Press Save"])
+
+    assert selector.requests == []
+    assert error_reasons(events) == ["windows_preview_transcription"] * 3
+    assert events[-1] == ("state", {"value": "idle", "failed": True})
+
+
+def test_a_working_turn_forgets_earlier_technical_failures() -> None:
+    selector, events = run_scripted(["fail", "fail", "Press Save", "fail", "fail", "Press Save"])
+
+    assert len(selector.requests) == 2
+    assert events[-1] == ("state", {"value": "idle", "failed": False})
+
+
+def test_stop_during_a_retry_wait_refuses_the_next_utterance() -> None:
+    def stop_while_waiting(preview, seconds, check):
+        preview.stop()
+        check()
+
+    selector, events = run_scripted(["fail", "Press Save"], wait=stop_while_waiting)
+
+    assert selector.requests == []
+    assert events[-1] == ("state", {"value": "idle", "failed": False})
 
 

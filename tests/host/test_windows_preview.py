@@ -178,7 +178,8 @@ def test_voice_preview_refuses_stale_target_silence_or_unavailable_hook(case: st
     assert not any(isinstance(record, wire.Overlay) and record.op == "ring" for record in records)
     assert events[-1][0] == "state"
     reason = {"changed": "focus_changed", "no_speech": "no_speech", "guard": "stop_guard"}[case]
-    assert any(kind == "error" and data["reason"] == "windows_preview_" + reason for kind, data in events)
+    reported = any(kind == "error" and data["reason"] == "windows_preview_" + reason for kind, data in events)
+    assert reported == (case != "no_speech")
     if case != "changed":
         assert not selector.requests
 
