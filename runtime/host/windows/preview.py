@@ -8,12 +8,9 @@ import numpy as np
 from runtime.audio import MicrophoneUnavailable
 from runtime.overlaybridge import OverlayBridge
 from runtime.stopflag import StopFlag
-from transcription.langid import detect
 
 from .feedback import PreviewFailure, Reason, TypedTurnReady, explain_microphone, model_step, observe
-from .catalog import spoken_open
 from .dictation import separate_turn
-from .openflow import OpenRequest, open_app
 from .escape import NativeEscapeWatcher
 from .host import WindowsHost
 from .preview_audio import MAX_CAPTURE_SECONDS, record, record_stream
@@ -255,57 +252,8 @@ class VoicePreview:
         observe(lambda: self.host.preview_reader.require_focus(screen.tree.target))
 
     def _listen(self, language: str, wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
-        speech, selector = self._models
-        typed = self._next_typed()
-        if typed is None:
-            self.on_event("state", {"value": "listening"})
-            if self._answer_visible:
-                self._answer_visible = False
-            else:
-                self._note(wording["listening"], MAX_CAPTURE_SECONDS + 1)
-            from transcription.portable.deepgram import DeepgramSpeech
-            try:
-                if isinstance(speech, DeepgramSpeech):
-                    text = model_step(lambda: record_stream(
-                        self._capture_check,
-                        lambda chunks: speech.stream(chunks, language, self._capture_check)),
-                        Reason.TRANSCRIPTION)
-                else:
-                    audio = self.capture(self._capture_check)
-                    self._capture_check()
-                    if audio.size == 0:
-                        raise PreviewFailure(Reason.NO_SPEECH)
-                    text = model_step(lambda: speech.transcribe(audio, language), Reason.TRANSCRIPTION)
-            except TypedTurnReady:
-                typed = self._next_typed()
-                if typed is None:
-                    self._check()
-                    return
-        if typed is not None:
-            text, language = typed
-
-        self.on_event("state", {"value": "thinking"})
-        self._note(wording["thinking_answer"], 120)
-        self._check()
-        if not text.strip():
-            raise PreviewFailure(Reason.NO_SPEECH)
-
-        from runtime.hush import is_stop_phrase
-        if is_stop_phrase(text):
-            self.stop_flag.set()
-            return
-
-        code = detect(text, list(LANGUAGES)) if language == "auto" else language
-        from runtime.transcriptmask import HIDDEN_TEXT
-        self.on_event("transcript", {"text": HIDDEN_TEXT, "lang": code})
-        from .preview_conversation import respond_to_question
-        if respond_to_question(self, text, code, wording):
-            return
-        if (opening := spoken_open(text, code)) is not None:
-            open_app(self, OpenRequest(opening, text, None))
-            return
-        from .preview_visual import select_and_show
-        select_and_show(self, text, code, selector, wording, watcher)
+        from .preview_listen import listen
+        listen(self, language, wording, watcher)
 
     def _show_target(self, screen: PreviewScreen, target: int | None, wording: dict[str, str],
                      watcher: NativeEscapeWatcher) -> None:
