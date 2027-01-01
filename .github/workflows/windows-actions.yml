@@ -29,8 +29,14 @@ jobs:
         with:
           version: '0.13.10'
           python-version: '3.12'
-      - run: uv sync --locked --python 3.12
-      - run: uv run --no-sync python -m pytest -q --durations=10 tests/transcription/test_deepgram.py tests/transcription/test_whisper_cpu.py tests/host/test_windows_voiceprovider.py tests/host/test_windows_preview.py tests/host/test_windows_dictation.py tests/protocol/test_wire.py tests/host/test_windows_continuous.py tests/host/test_windows_apps.py tests/host/test_windows_bridge.py tests/host/test_windows_open_transition.py tests/host/test_windows_opendiag.py tests/host/test_windows_tars.py tests/host/test_windows_tars_robust.py tests/host/test_windows_visual_flow.py tests/host/test_windows_conversation.py tests/host/test_windows_agent_e2e.py tests/system/test_windows_typed_server.py
+      - run: uv sync --locked --group full --python 3.12
+      - run: uv run --no-sync python -m pytest -q --durations=10 tests/transcription/test_deepgram.py tests/transcription/test_whisper_cpu.py tests/host/test_windows_voiceprovider.py tests/host/test_windows_preview.py tests/host/test_windows_dictation.py tests/protocol/test_wire.py tests/host/test_windows_continuous.py tests/host/test_windows_apps.py tests/host/test_windows_bridge.py tests/host/test_windows_open_transition.py tests/host/test_windows_opendiag.py tests/host/test_windows_tars.py tests/host/test_windows_tars_robust.py tests/host/test_windows_visual_flow.py tests/host/test_windows_conversation.py tests/host/test_windows_agent_e2e.py tests/host/test_windows_omni.py tests/system/test_windows_typed_server.py
+      - shell: pwsh
+        run: |
+          $weights = (uv run --no-sync python -c "from huggingface_hub import hf_hub_download; print(hf_hub_download('microsoft/OmniParser-v2.0', 'icon_detect_v3/model.pt', revision='9db5ab1e17f2c5182bf0c019cb237127348f3d3b'))").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $weights) { throw 'Could not obtain pinned OmniParser detector weights.' }
+          uv run --no-sync python -m benchmark.windows_omni --weights $weights --repeats 3
+          if ($LASTEXITCODE -ne 0) { throw 'OmniParser CPU benchmark failed.' }
       - run: uv run --no-sync python -m benchmark.windows_agent_router
       - shell: pwsh
         run: |
