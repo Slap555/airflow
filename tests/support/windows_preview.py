@@ -45,6 +45,7 @@ class Diagnostics:
         self.ui_access = False
         self.clicks: list[dict[str, object]] = []
         self.visual_clicks: list[dict[str, object]] = []
+        self.visual_scrolls: list[dict[str, object]] = []
         self.typed: list[dict[str, object]] = []
         self.refuse_text = False
         self.invocations: list[dict[str, object]] = []
@@ -58,6 +59,9 @@ class Diagnostics:
 
     def click_visual(self, payload: dict[str, object]) -> None:
         self.visual_clicks.append(payload)
+
+    def scroll_visual(self, payload: dict[str, object]) -> None:
+        self.visual_scrolls.append(payload)
 
     def read_security(self) -> ForegroundSecurity:
         caller = ProcessSecurity(42, False, False, 0x2000)

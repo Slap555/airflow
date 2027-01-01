@@ -13,6 +13,7 @@ from runtime import lang
 from runtime.host.windows.catalog import spoken_open
 from runtime.host.windows.conversation import Intent, classify
 from runtime.host.windows.fastpress import quick_target
+from runtime.host.windows.fastscroll import ScrollDecision, quick_scroll
 from runtime.host.windows.preview_setup import copy
 from runtime.host.windows.preview_screen import project_screen
 from runtime.host.windows.tars import VisualDecision, decision
@@ -65,6 +66,7 @@ def main() -> None:
     screen = project_screen(TREE, GEOMETRY)
     number_tree = replace(TREE, nodes=(*TREE.nodes[:2], replace(TREE.nodes[2], name="7"), *TREE.nodes[3:]))
     number_screen = project_screen(number_tree, GEOMETRY)
+    public_screen = project_screen(replace(TREE, redacted_subtrees=0), GEOMETRY)
     copy_es = copy("es")
     results = {
         "en": measure_routes("en", cases["en"]),
@@ -74,6 +76,9 @@ def main() -> None:
             VisualDecision((100, 80), None)),
         "local_button": measure(
             lambda: quick_target("Pulsa el botón siete", number_screen.snapshot, copy_es), 3),
+        "local_scroll": measure(
+            lambda: quick_scroll("Desplázate hacia abajo", public_screen, copy_es),
+            ScrollDecision((500, 400), -120)),
     }
     print(json.dumps({"scope": "headless_router_only", "repeats_per_case": CASE_REPEATS,
                       "results": results}, sort_keys=True))

@@ -1,7 +1,7 @@
 use ::windows::Win32::Foundation::{POINT, HWND};
 use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSEINPUT, MOUSE_EVENT_FLAGS,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, SendInput, VK_LBUTTON, VK_RBUTTON,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_WHEEL, SendInput, VK_LBUTTON, VK_RBUTTON,
     VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2,
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
@@ -93,6 +93,18 @@ pub(super) fn click() -> Result<(), &'static str> {
     deliver_click(|events| unsafe { SendInput(events, std::mem::size_of::<INPUT>() as i32) })
 }
 
+pub(super) fn scroll(delta: i32) -> Result<(), &'static str> {
+    if !matches!(delta, -120 | 120) { return Err("invalid scroll distance"); }
+    let event = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT {
+        dx: 0, dy: 0, mouseData: delta as u32, dwFlags: MOUSEEVENTF_WHEEL,
+        time: 0, dwExtraInfo: 0,
+    }}};
+    if unsafe { SendInput(&[event], std::mem::size_of::<INPUT>() as i32) } != 1 {
+        return Err("pointer scroll rejected");
+    }
+    Ok(())
+}
+
 fn deliver_click(mut send_events: impl FnMut(&[INPUT]) -> u32) -> Result<(), &'static str> {
     let events = click_events();
     let count = send_events(&events);
@@ -169,6 +181,12 @@ mod tests {
         assert_eq!(result, Err("pointer input rejected or partial"));
         assert_eq!(batches, vec![vec![MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP],
                                   vec![MOUSEEVENTF_LEFTUP]]);
+    }
+
+    #[test]
+    fn wheel_motion_requires_exactly_one_detent() {
+        assert_eq!(scroll(0), Err("invalid scroll distance"));
+        assert_eq!(scroll(240), Err("invalid scroll distance"));
     }
 
     #[test]

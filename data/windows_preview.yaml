@@ -39,6 +39,9 @@ en:
       plus: ['+', Plus]
       minus: ['-', Minus]
       equals: ['=', Equals]
+  quick_scroll:
+    up: [scroll up, scroll upward, move up, please scroll up]
+    down: [scroll down, scroll downward, move down, please scroll down]
 es:
   loading: Preparando los modelos locales en CPU…
   listening: Hablá ahora. La escucha termina tras una pausa breve.
@@ -80,3 +83,6 @@ es:
       más: ['+', Más, Sumar]
       menos: ['-', Menos, Restar]
       igual: ['=', Igual]
+  quick_scroll:
+    up: [desplaza hacia arriba, desplázate hacia arriba, sube, por favor desplaza hacia arriba]
+    down: [desplaza hacia abajo, desplázate hacia abajo, baja, por favor desplaza hacia abajo]

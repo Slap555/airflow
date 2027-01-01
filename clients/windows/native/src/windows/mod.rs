@@ -110,6 +110,10 @@ pub(super) fn dispatch(module: &str, operation: &str, payload: &[u8]) -> Result<
             observation::visual(decode(payload)?)?;
             encode(&true)
         }
+        ("input", "visual_scroll") => {
+            observation::scroll(decode(payload)?)?;
+            encode(&true)
+        }
         ("input", "target_text") => {
             observation::type_text(decode(payload)?)?;
             encode(&true)

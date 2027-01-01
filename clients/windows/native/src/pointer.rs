@@ -70,6 +70,19 @@ pub(crate) struct VisualClick {
     pub y: i32,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct VisualScroll {
+    pub target: VisualClick,
+    pub delta: i32,
+}
+
+impl VisualScroll {
+    pub fn valid(&self) -> bool {
+        self.target.valid() && matches!(self.delta, -120 | 120)
+    }
+}
+
 impl VisualClick {
     pub fn valid(&self) -> bool {
         self.generation != 0 && self.hwnd != 0 && self.frame_pid != 0
@@ -211,6 +224,21 @@ mod tests {
         assert!(!request.valid());
         request.generation = 1;
         request.frame_pid = 0;
+        assert!(!request.valid());
+    }
+
+    #[test]
+    fn visual_scroll_rejects_unbounded_wheel_motion_or_invalid_target() {
+        let target = VisualClick { generation: 1, hwnd: 10, frame_pid: 11, root_runtime_id: vec![42],
+            window_bounds: Rect { left: 100, top: 200, right: 500, bottom: 600 }, x: 300, y: 400 };
+        let mut request = VisualScroll { target, delta: -120 };
+        assert!(request.valid());
+        request.delta = 120;
+        assert!(request.valid());
+        request.delta = -240;
+        assert!(!request.valid());
+        request.delta = -120;
+        request.target.x = 500;
         assert!(!request.valid());
     }
 

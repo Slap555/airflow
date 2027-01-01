@@ -9,6 +9,7 @@ from .selection import select_open, select_target
 from .preview_conversation import show_answer
 from .conversation import Intent, classify
 from .fastpress import quick_target
+from .fastscroll import ScrollDecision, quick_scroll
 
 if TYPE_CHECKING:
     from .escape import NativeEscapeWatcher
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 
 RESULT_SECONDS = 8
 ACTION_PREVIEW_SECONDS = 0.4
+SCROLL_PREVIEW_SECONDS = 0.15
 
 
 def select_and_show(preview: VoicePreview, text: str, code: str, selector: Selector,
@@ -27,6 +29,15 @@ def select_and_show(preview: VoicePreview, text: str, code: str, selector: Selec
         preview._check()
         preview._note(wording["seeing"], RESULT_SECONDS)
         screen = observe(preview.host.preview_reader.capture)
+        scroll = quick_scroll(text, screen, wording)
+        if scroll is not None:
+            try:
+                show_scroll(preview, screen, scroll, wording, watcher)
+            except PreviewFailure as error:
+                if error.reason == Reason.FOCUS_CHANGED:
+                    continue
+                raise
+            return
         quick = quick_target(text, screen.snapshot, wording)
         if quick is not None:
             try:
@@ -86,6 +97,28 @@ def select_and_show(preview: VoicePreview, text: str, code: str, selector: Selec
             raise
         return
     raise PreviewFailure(Reason.FOCUS_CHANGED)
+
+
+def show_scroll(preview: VoicePreview, screen: PreviewScreen, scroll: ScrollDecision,
+                wording: dict[str, str], watcher: NativeEscapeWatcher) -> None:
+    """Show a bounded local scroll point before guarded wheel delivery."""
+    monitor = screen.geometry.monitor_physical
+    scale = screen.geometry.scale_percent / 100
+    x, y = scroll.point
+    frame = ((x - monitor.left) / scale - 16, (y - monitor.top) / scale - 16, 32.0, 32.0)
+    will_scroll = observe(preview.host.actions.is_enabled)
+    with preview._lock:
+        preview._check()
+        preview.overlay.clear()
+        preview.overlay.ring(frame, ms=1000)
+        preview.overlay.note(wording["pressing" if will_scroll else "suggested"], frame, ms=1000)
+    if will_scroll:
+        preview.wait(SCROLL_PREVIEW_SECONDS, preview._check)
+        preview._check()
+        observe(lambda: preview.host.actions.scroll_visual(screen, scroll, watcher.generation))
+        preview._note(wording["done"], 0.6)
+    else:
+        preview.wait(1, preview._check)
 
 
 def show_visual(preview: VoicePreview, screen: PreviewScreen, visual: tars.VisualDecision,

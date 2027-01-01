@@ -3,7 +3,7 @@ use std::sync::{Mutex, OnceLock, mpsc};
 use serde_json::Value;
 
 use super::{dictation_edit, dpi, focus, read_error::{Failure, Read}, read_session::Session, security, tree, uwp};
-use crate::pointer::{PinRequest, PinnedWindow, Rect, TargetClick, TargetInvoke, VisualClick};
+use crate::pointer::{PinRequest, PinnedWindow, Rect, TargetClick, TargetInvoke, VisualClick, VisualScroll};
 use crate::policy::{Target, TextRequest, text_batches};
 use ::windows::Win32::Foundation::{HWND, POINT};
 use ::windows::core::Interface;
@@ -30,6 +30,7 @@ enum Request {
     Invoke(TargetInvoke, mpsc::SyncSender<Result<(), &'static str>>),
     Click(TargetClick, mpsc::SyncSender<Result<(), &'static str>>),
     Visual(VisualClick, mpsc::SyncSender<Result<(), &'static str>>),
+    Scroll(VisualScroll, mpsc::SyncSender<Result<(), &'static str>>),
     Text(TextRequest, mpsc::SyncSender<Result<(), &'static str>>),
 }
 
@@ -237,6 +238,29 @@ fn visual_click(request: VisualClick, automation: &IUIAutomation) -> Result<(), 
     result
 }
 
+fn visual_scroll(request: VisualScroll, automation: &IUIAutomation) -> Result<(), &'static str> {
+    if !request.valid() { return Err("invalid visual scroll"); }
+    let stop = guard::action_session(request.target.generation)?;
+    let _delivery = input::DELIVERY.lock().map_err(|_| "action delivery unavailable")?;
+    let result = dpi::in_per_monitor_v2(|| {
+        let session = Session::new(automation).map_err(|_| "visual session unavailable")?;
+        let point = POINT { x: request.target.x, y: request.target.y };
+        verify_visual(&session, &request.target, point)?;
+        input::require_released_modifiers()?;
+        mouse::require_released_buttons()?;
+        if !stop.armed() { return Err("stop guard is not armed"); }
+        let actual = mouse::move_and_measure(point)?;
+        if actual.x != point.x || actual.y != point.y { return Err("action pointer changed"); }
+        verify_visual(&session, &request.target, point)?;
+        input::require_released_modifiers()?;
+        mouse::require_released_buttons()?;
+        if !stop.armed() { return Err("stop guard is not armed"); }
+        mouse::scroll(request.delta)
+    });
+    if result.is_err() { stop.stop(); }
+    result
+}
+
 fn type_target(request: TextRequest, automation: &IUIAutomation) -> Result<(), &'static str> {
     let batches = text_batches(&request.text)?;
     let target = request.target;
@@ -365,6 +389,11 @@ fn run(receiver: mpsc::Receiver<Request>) {
                     .and_then(|automation| visual_click(request, automation));
                 let _ = reply.send(result);
             }
+            Request::Scroll(request, reply) => {
+                let result = automation.as_ref().map_err(|_| "UIA client unavailable")
+                    .and_then(|automation| visual_scroll(request, automation));
+                let _ = reply.send(result);
+            }
             Request::Text(request, reply) => {
                 let result = automation.as_ref().map_err(|_| "UIA client unavailable")
                     .and_then(|automation| type_target(request, automation));
@@ -453,6 +482,17 @@ pub(super) fn visual(request: VisualClick) -> Result<(), &'static str> {
     receiver.recv().map_err(|_| "UIA worker unavailable")?
 }
 
+pub(super) fn scroll(request: VisualScroll) -> Result<(), &'static str> {
+    if !cfg!(feature = "desktop-input") || std::env::var("AIRFLOW_ENABLE_SENDINPUT").as_deref() != Ok("1") {
+        return Err("native desktop input is disabled");
+    }
+    if !request.valid() { return Err("invalid visual scroll"); }
+    let _exclusive = READING.try_lock().map_err(|_| "UIA worker busy")?;
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender()?.send(Request::Scroll(request, reply)).map_err(|_| "UIA worker unavailable")?;
+    receiver.recv().map_err(|_| "UIA worker unavailable")?
+}
+
 pub(super) fn type_text(request: TextRequest) -> Result<(), &'static str> {
     if !cfg!(feature = "desktop-input") || std::env::var("AIRFLOW_ENABLE_SENDINPUT").as_deref() != Ok("1") {
         return Err("native desktop input is disabled");
@@ -488,6 +528,15 @@ mod action_tests {
         let request = VisualClick { generation: 1, hwnd: 1, frame_pid: 2, root_runtime_id: vec![3],
             window_bounds: Rect { left: 10, top: 20, right: 30, bottom: 40 }, x: 15, y: 25 };
         assert_eq!(visual(request), Err("native desktop input is disabled"));
+    }
+
+    #[cfg(not(feature = "desktop-input"))]
+    #[test]
+    fn default_build_refuses_visual_scroll_before_accessing_desktop() {
+        let request = VisualScroll { target: VisualClick { generation: 1, hwnd: 1, frame_pid: 2,
+            root_runtime_id: vec![3], window_bounds: Rect { left: 10, top: 20, right: 30, bottom: 40 },
+            x: 15, y: 25 }, delta: -120 };
+        assert_eq!(scroll(request), Err("native desktop input is disabled"));
     }
 
     #[test]
