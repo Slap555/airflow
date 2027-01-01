@@ -325,8 +325,8 @@ fn seeing_executing_answer_and_stop_keep_only_natural_overlay_text() {
     status.receive(br#"{"v":1,"type":"state","value":"listening"}"#);
     assert_eq!(status.voice.stage, Stage::Listening);
     status.receive(br#"{"v":1,"type":"state","value":"thinking"}"#);
-    status.receive(br#"{"v":1,"type":"overlay","op":"note","text":"Viendo pantalla…","ms":8000}"#);
-    status.receive(br#"{"v":1,"type":"overlay","op":"note","text":"Ejecutando…","ms":8000}"#);
+    status.receive(r#"{"v":1,"type":"overlay","op":"note","text":"Viendo pantalla…","ms":8000}"#.as_bytes());
+    status.receive(r#"{"v":1,"type":"overlay","op":"note","text":"Ejecutando…","ms":8000}"#.as_bytes());
     status.receive(br#"{"v":1,"type":"overlay","op":"note","text":"refused:private","ms":8000}"#);
     assert_eq!(status.voice.stage, Stage::Processing);
     let labels: Vec<_> = status.marks.active(Instant::now()).into_iter().map(|mark| mark.label).collect();
