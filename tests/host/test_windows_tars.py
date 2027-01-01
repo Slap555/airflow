@@ -85,6 +85,21 @@ def test_visual_click_refuses_an_elevated_target_even_with_input_opt_in(monkeypa
     assert host.diagnostics.visual_clicks == []
 
 
+def test_visual_click_propagates_native_hit_test_refusal_without_retrying_input(monkeypatch) -> None:
+    monkeypatch.setenv("AIRFLOW_ENABLE_SENDINPUT", "1")
+    host = Host()
+    host.diagnostics.input_enabled = True
+    public = replace(SCREEN, tree=replace(SCREEN.tree, redacted_subtrees=0))
+
+    def refuse(_payload):
+        raise OSError("visual point UIA branch rejected")
+
+    host.diagnostics.click_visual = refuse
+    with pytest.raises(OSError):
+        host.actions.click_visual(public, VisualDecision((100, 96), None), 7)
+    assert host.diagnostics.clicks == []
+
+
 def test_visual_request_requires_cloud_opt_in_before_capture(monkeypatch) -> None:
     monkeypatch.delenv("AIRFLOW_UI_TARS_ENABLED", raising=False)
     captured = []

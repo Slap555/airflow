@@ -204,6 +204,9 @@ fn verify_visual(session: &Session, request: &VisualClick, point: POINT) -> Resu
         return Err("visual point outside target window");
     }
     super::read_scope::verify_handle(frame, hwnd).map_err(|_| "visual point rejected")?;
+    let hit = unsafe { session.automation.ElementFromPoint(point) }
+        .map_err(|_| "visual point UIA element unavailable")?;
+    session.verify_branch(&hit, &root).map_err(|_| "visual point UIA branch rejected")?;
     Ok(())
 }
 
