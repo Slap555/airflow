@@ -42,6 +42,7 @@ class Diagnostics:
         self.refuse = False
         self.input_enabled = False
         self.restricted = False
+        self.ui_access = False
         self.clicks: list[dict[str, object]] = []
         self.visual_clicks: list[dict[str, object]] = []
         self.typed: list[dict[str, object]] = []
@@ -60,8 +61,8 @@ class Diagnostics:
 
     def read_security(self) -> ForegroundSecurity:
         caller = ProcessSecurity(42, False, False, 0x2000)
-        target = ProcessSecurity(13, self.restricted, False, 0x3000 if self.restricted else 0x2000)
-        return ForegroundSecurity(self.tree.target.hwnd, caller, target, not self.restricted)
+        target = ProcessSecurity(13, self.restricted, self.ui_access, 0x3000 if self.restricted else 0x2000)
+        return ForegroundSecurity(self.tree.target.hwnd, caller, target, not self.restricted and not self.ui_access)
 
     def type_target(self, payload: dict[str, object]) -> None:
         if self.refuse_text:

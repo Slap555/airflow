@@ -15,6 +15,7 @@ from .preview_screen import PreviewReader, PreviewScreen
 
 ENDPOINT = "https://slarpusa--ui-tars-1-5-7b-serve.us-east.modal.run/v1/chat/completions"
 MODEL = "ByteDance-Seed/UI-TARS-1.5-7B"
+COLD_START_CODES = frozenset({502, 503, 504})
 CLICK = re.compile(
     r"\A(?:Thought:[^\n]*\n)?Action: click\(start_box=['\"]"
     r"(?:<\|box_start\|>)?\((\d{1,4}),(\d{1,4})\)(?:<\|box_end\|>)?['\"]\)\s*\Z"
@@ -45,6 +46,34 @@ def _headers() -> dict[str, str]:
     if not key or not secret or any("\n" in credential or "\r" in credential for credential in (key, secret)):
         raise PermissionError("Modal credentials are unavailable")
     return {"Modal-Key": key, "Modal-Secret": secret}
+
+
+def _request(post: Callable[..., httpx.Response], headers: dict[str, str], payload: dict,
+             timeout: int, check: Callable[[], None]) -> httpx.Response:
+    """Retry one transient Modal cold-start response, checking cancellation first."""
+    for attempt in range(2):
+        check()
+        response = post(ENDPOINT, headers=headers, timeout=timeout, json=payload)
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as error:
+            if attempt or error.response.status_code not in COLD_START_CODES:
+                raise
+            continue
+        check()
+        return response
+    raise AssertionError("unreachable provider response")
+
+
+def _content(response: httpx.Response) -> str:
+    """Validate a single text choice without returning malformed provider internals."""
+    try:
+        content = response.json()["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        raise ValueError("invalid visual provider reply") from error
+    if not isinstance(content, str) or len(content) > 2048:
+        raise ValueError("invalid visual provider reply")
+    return content
 
 
 def capture_window(screen: PreviewScreen, reader: PreviewReader,
@@ -129,14 +158,9 @@ def ask(screen: PreviewScreen, reader: PreviewReader, instruction: str, check: C
     content = [{"type": "text", "text": prompt},
                {"type": "image_url", "image_url": {
                    "url": "data:image/png;base64," + base64.b64encode(image).decode("ascii")}}]
-    response = post(ENDPOINT, headers=headers, timeout=45,
-                    json={"model": MODEL, "max_tokens": 256, "temperature": 0,
-                          "messages": [{"role": "user", "content": content}]})
-    response.raise_for_status()
-    check()
-    content = response.json()["choices"][0]["message"]["content"]
-    if not isinstance(content, str) or len(content) > 2048:
-        raise ValueError("invalid visual model reply")
+    response = _request(post, headers, {"model": MODEL, "max_tokens": 256, "temperature": 0,
+                                        "messages": [{"role": "user", "content": content}]}, 45, check)
+    content = _content(response)
     reader.confirm_window(screen)
     answer = decision(content, screen)
     if question and answer is None:
@@ -151,16 +175,11 @@ def answer_text(instruction: str, check: Callable[[], None],
     """Ask the explicitly enabled visual provider a text-only conversational question."""
     headers = _headers()
     check()
-    response = post(ENDPOINT, headers=headers, timeout=45,
-                    json={"model": MODEL, "max_tokens": 128, "temperature": 0,
-                          "messages": [{"role": "user", "content": (
-                              "Reply to this user in one short sentence, in their language. "
-                              "No desktop actions or action syntax. User: " + instruction)}]})
-    response.raise_for_status()
-    check()
-    content = response.json()["choices"][0]["message"]["content"]
-    if not isinstance(content, str):
-        raise ValueError("invalid conversation reply")
+    response = _request(post, headers, {"model": MODEL, "max_tokens": 128, "temperature": 0,
+                                        "messages": [{"role": "user", "content": (
+                                            "Reply to this user in one short sentence, in their language. "
+                                            "No desktop actions or action syntax. User: " + instruction)}]}, 45, check)
+    content = _content(response)
     answer = content.strip()
     if not answer or len(answer) > 180 or "\n" in answer or answer.startswith(("Action:", "Thought:")):
         return None
