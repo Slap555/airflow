@@ -29,7 +29,7 @@ def classify(text: str, wording: dict) -> Intent:
     """Route explicit questions before consulting the action-only selector."""
     words = " " + " ".join(re.findall(r"\w+", lang.fold(text))) + " "
     intent = wording["intent"]
-    if (_has_phrase(words, intent["polite_actions"])
+    if (_has_phrase(words, intent["polite_actions"] + intent["mixed_actions"])
             or any(words.lstrip().startswith(lang.fold(phrase) + " ") for phrase in intent["actions"])):
         return Intent.ACTION
     if _has_phrase(words, intent["clock"]) or _has_phrase(words, intent["greetings"]):

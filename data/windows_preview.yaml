@@ -17,9 +17,10 @@ en:
     greetings: [hello, hi, hey, how are you, good morning]
     clock: [what time, current time]
     questions: [what, how, why, when, where, who, can you tell me, is there, are there]
-    screen: [screen, window, here, this button, these buttons, what do you see, screenshot]
+    screen: [screen, window, here, button, these buttons, what do you see, screenshot]
     actions: [press, click, open, type, write, select, scroll, move, launch]
     polite_actions: [can you press, can you click, can you open, please press, please open]
+    mixed_actions: [and press, and click, and open, and type, and select]
 es:
   loading: Preparando los modelos locales en CPU…
   listening: Hablá ahora. La escucha termina tras una pausa breve.
@@ -39,6 +40,7 @@ es:
     greetings: [hola, cómo estás, como estas, buenos días, buenas tardes]
     clock: [qué hora, que hora, hora actual]
     questions: [qué, que, cómo, como, por qué, porque, cuándo, cuando, dónde, donde, quién, quien, dime]
-    screen: [pantalla, ventana, aquí, aqui, este botón, este boton, botones, qué ves, que ves, captura]
+    screen: [pantalla, ventana, aquí, aqui, botón, boton, botones, qué ves, que ves, captura]
     actions: [pulsa, presiona, abre, abrí, abrir, escribe, selecciona, desplaza, mueve, haz clic, clic]
     polite_actions: [puedes pulsar, puedes presionar, puedes abrir, por favor pulsa, por favor abre]
+    mixed_actions: [y pulsa, y presiona, y abre, y abrí, y escribe, y haz clic, y pulsar]

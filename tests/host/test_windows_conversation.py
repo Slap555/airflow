@@ -20,6 +20,9 @@ def test_questions_route_before_actions_without_confusing_a_polite_command() -> 
     assert classify("¿Cómo estás?", spanish) == Intent.QUESTION
     assert classify("¿Qué ves aquí?", spanish) == Intent.SCREEN
     assert classify("¿Puedes pulsar siete?", spanish) == Intent.ACTION
+    assert classify("¿Qué ves aquí y pulsa el botón azul?", spanish) == Intent.ACTION
+    assert classify("¿Cuál botón es azul?", spanish) == Intent.SCREEN
+    assert classify("What do you see here and press the blue button?", copy("en")) == Intent.ACTION
     assert local_answer("¿Qué hora es?", spanish).startswith("Son las ")
 
 
