@@ -6,10 +6,10 @@ import pytest
 from runtime.host.windows.omni import CANVAS_PIXELS, STRIDES, Region, decode, describe
 
 
-def heads() -> tuple[np.ndarray, ...]:
+def heads(canvas_pixels: int = CANVAS_PIXELS) -> tuple[np.ndarray, ...]:
     outputs = []
     for stride in STRIDES:
-        side = CANVAS_PIXELS // stride
+        side = canvas_pixels // stride
         outputs.extend((np.full((1, 1, side, side), -80, dtype=np.float32),
                         np.zeros((1, 4, side, side), dtype=np.float32)))
 
@@ -26,6 +26,18 @@ def test_detector_decodes_a_box_on_a_letterboxed_window() -> None:
     assert regions[0].bounds == (154, 74, 170, 90)
     assert regions[0].confidence > 0.99
     assert describe(regions, 640, 320) == "Interactive regions (normalized x1,y1,x2,y2): (241, 231, 266, 281)"
+
+
+@pytest.mark.parametrize("canvas_pixels", [320, 640])
+def test_smaller_canvases_map_regions_back_to_physical_pixels(canvas_pixels: int) -> None:
+    outputs = heads(canvas_pixels)
+    outputs[0][0, 0, 5, 10] = 8
+    outputs[1][0, :, 5, 10] = 2
+
+    regions = decode(outputs, 640, 320, canvas_pixels / 640, canvas_pixels)
+
+    multiplier = 640 / canvas_pixels
+    assert regions[0].bounds == tuple(round(edge * multiplier) for edge in (68, 28, 100, 60))
 
 
 def test_detector_rejects_overlapping_and_outside_candidates() -> None:

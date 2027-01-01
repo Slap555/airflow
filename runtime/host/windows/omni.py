@@ -43,9 +43,11 @@ def _suppressed(boxes: np.ndarray, scores: np.ndarray) -> list[int]:
     return chosen
 
 
-def decode(outputs: tuple[np.ndarray, ...], width: int, height: int, scale: float) -> list[Region]:
+def decode(outputs: tuple[np.ndarray, ...], width: int, height: int, scale: float,
+           canvas_pixels: int = CANVAS_PIXELS) -> list[Region]:
     """Decode the six TorchScript heads into bounded screenshot regions."""
-    if len(outputs) != 6 or width < 1 or height < 1 or not np.isfinite(scale) or scale <= 0:
+    if (len(outputs) != 6 or width < 1 or height < 1 or not np.isfinite(scale) or scale <= 0
+            or canvas_pixels not in (320, 640, CANVAS_PIXELS)):
         raise ValueError("invalid detector geometry")
 
     candidates: list[np.ndarray] = []
@@ -53,7 +55,7 @@ def decode(outputs: tuple[np.ndarray, ...], width: int, height: int, scale: floa
     for offset, stride in enumerate(STRIDES):
         logits = outputs[offset * 2]
         distances = outputs[offset * 2 + 1]
-        side = CANVAS_PIXELS // stride
+        side = canvas_pixels // stride
         if logits.shape != (1, 1, side, side) or distances.shape != (1, 4, side, side):
             raise ValueError("invalid detector head")
 
@@ -93,7 +95,7 @@ def _model(weights: Path):
     return torch.jit.load(str(weights), map_location="cpu").eval()
 
 
-def detect(image: bytes, weights: Path) -> list[Region]:
+def detect(image: bytes, weights: Path, canvas_pixels: int = CANVAS_PIXELS) -> list[Region]:
     """Run the MIT-licensed OmniParser detector on one in-memory screenshot."""
     import torch
 
@@ -103,16 +105,19 @@ def detect(image: bytes, weights: Path) -> list[Region]:
     if not (1 <= width <= 4096 and 1 <= height <= 4096):
         raise ValueError("screenshot exceeds detector bounds")
 
-    scale = min(CANVAS_PIXELS / width, CANVAS_PIXELS / height)
+    if canvas_pixels not in (320, 640, CANVAS_PIXELS):
+        raise ValueError("unsupported detector canvas")
+
+    scale = min(canvas_pixels / width, canvas_pixels / height)
     resized = picture.resize((round(width * scale), round(height * scale)), Image.Resampling.BILINEAR)
-    canvas = Image.new("RGB", (CANVAS_PIXELS, CANVAS_PIXELS), (114, 114, 114))
+    canvas = Image.new("RGB", (canvas_pixels, canvas_pixels), (114, 114, 114))
     canvas.paste(resized, (0, 0))
     tensor = torch.from_numpy(np.asarray(canvas).copy()).permute(2, 0, 1).float().unsqueeze(0) / 255
 
     with torch.inference_mode():
         outputs = _model(weights)(tensor)
 
-    return decode(tuple(head.detach().cpu().numpy() for head in outputs), width, height, scale)
+    return decode(tuple(head.detach().cpu().numpy() for head in outputs), width, height, scale, canvas_pixels)
 
 
 def describe(regions: list[Region], width: int, height: int) -> str:
