@@ -8,6 +8,7 @@ from .openflow import OpenRequest, open_app
 from .selection import select_open, select_target
 from .preview_conversation import show_answer
 from .conversation import Intent, classify
+from .fastpress import quick_target
 
 if TYPE_CHECKING:
     from .escape import NativeEscapeWatcher
@@ -26,6 +27,15 @@ def select_and_show(preview: VoicePreview, text: str, code: str, selector: Selec
         preview._check()
         preview._note(wording["seeing"], RESULT_SECONDS)
         screen = observe(preview.host.preview_reader.capture)
+        quick = quick_target(text, screen.snapshot, wording)
+        if quick is not None:
+            try:
+                preview._show_target(screen, quick, wording, watcher)
+            except PreviewFailure as error:
+                if error.reason == Reason.FOCUS_CHANGED:
+                    continue
+                raise
+            return
         if screen.snapshot.elements:
             model_step(lambda: selector.prime(screen.snapshot), Reason.SELECTOR)
             actions = model_step(lambda: list(selector.plan(code, text, screen.snapshot, [])), Reason.SELECTOR)

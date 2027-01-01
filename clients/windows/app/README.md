@@ -254,6 +254,12 @@ confirmation UI is introduced.
 
 ### Voice feedback
 
+An exact, unique, enabled UIA number or arithmetic button can take the local
+button route before Qwen. The native action guards and desktop-input opt-in
+still apply. Ambiguous names and other commands continue through the selector.
+The `local_button` benchmark measures routing only; it excludes speech,
+accessibility reads, overlay presentation and native action delivery.
+
 The existing Screen card keeps the latest read-only voice result until the
 next explicit preview. A nonactivating, click-through status bubble uses
 the original Airflow typography, warm ink and waveform dimensions while
